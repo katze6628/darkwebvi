@@ -1,0 +1,29 @@
+# Dark Market
+
+![Three screens of the app](docs/screens.png)
+
+A phone app for GTA VI on [FruitBasket](https://github.com/hadobedo/FruitBasket): pitch-black satire, in the green of an old terminal. Knock someone out and put them in a trunk the way the game does it, or have the app tie them up. The app sees who it is. Then it's up to you. (It was called Ransom before 0.2.0, and replaces it.)
+
+- **Call the family**: name your price, let them hear the voice, or threaten them. Some pay, some haggle, some don't care, some lie
+- **The police only come when a family refuses.** They trace the call for 60 seconds and look around where you made it. Be 250 m away by then
+- **Sell at auction**: a listing with age, weight, height, eyes, blood, shape and job. Every bidder wants something else, and bids by how well it matches. A low rating often means high bids and no money
+- **Drop points**: a sale or a ransom sends you somewhere. Leave them there and walk 60 m away; the money comes a little later
+- **Tie up who's next to me**: your character arrests them the way an officer does, and they stay put after. **Force them into my car** makes them get in
+- **Set the scene**: midnight, thunder, blood on the floor, and a pose for the photo. A photo makes a family pay more and bidders bid higher
+- **They come and get them**: at the drop point a van turns up with someone from the street at the wheel, they get in, and it drives off. If nobody comes, walk 60 m away
+- **Collect the money**: knock anyone out, and they have your money on them. Search them, and the game itself books it. **Or straight to my wallet** adds it at once, but the amount on screen stays the old one until you buy something or load a save
+- **They're in my trunk** and **I left them here**: for when the app doesn't see it itself. **What the game says** shows every answer the app gets
+
+Everyone in it is an adult (21 and up) and made up, nothing in it is sexual, and it stays that way. The listing is invented too: the app can't see someone's real eyes or weight. Story mode only.
+
+> Seeing who you carry and where they are works on a console. The rest is only tested on a PC so far. Save by hand first.
+
+What it changes in the game: your waypoint, your wanted level after a trace, the hour and the weather, what people do that you tie up, pose or that come to fetch them, what the courier has on them, and your wallet if you don't use the courier. For the wallet it reads all your money again after, and puts it back if anything isn't what it should be. What you're owed, and your hideout are in `/data/fruitbasket/apps/ransom/ransom.txt`, not in your save. Whoever is in your trunk, and any delivery, is forgotten when the game or the app restarts.
+
+## Build
+
+`make test`, `make preview`, `make release` (`FB`: a FruitBasket checkout; `PS5_PAYLOAD_SDK` for the console). The game side is `watch.c` (who and where) and `money.c`; the families are `family.c`, the auctions `market.c`, the scene `scene.c`, tying up and the pickup `force.c`. `car/` is Mechanic's car code; `tests/car_fake.c` stands in for it.
+
+## Credits
+
+Map data: [GTAVIMap](https://jeanropke.github.io/GTAVIMap/) by jeanropke, taken from [Save Garage](https://github.com/NotHGM/save-garage)'s copy of it. What the game's functions do comes from [VISE](https://github.com/letilav0/VISE) (MIT, Copyright (c) 2026 letilav0), and where they are from [OpenLeonidaLoader](https://github.com/bizkut/OpenLeonidaLoader)'s list. The addresses for money, and what an item looks like in memory, come from [GTA VI Web Menu](https://github.com/firmanjml/gta6-web-menu), based on [GTA VI Live Mods](https://github.com/0xOthmanGTA/GTA6-Live-Mods) by 0x6162 and [Basic Menu](https://github.com/insertwhatever/basic-menu-src) by XeMo. The car code is Mechanic's, with OpenLeonidaLoader's parts table in it. They ask that projects built on their work stay public and aren't sold. Licence: GPL-3.
