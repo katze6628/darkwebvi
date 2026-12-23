@@ -36,14 +36,14 @@ static const char *const LAST[] = {"Mercer", "Pruitt", "Delgado", "Boone", "Vanc
 static const char *const KIN[] = {"brother", "sister", "mother", "father", "boss", "cousin"};
 
 enum where { NOBODY, HELD, TRUNK, LOOSE };
-static struct { struct who who; enum where at; int sure, misses, was_in, dead, tied, scared, bagged, posed, pose, bloody; double loose, answer; char name[40]; const char *kin; uint32_t seed; struct person is; struct deal deal; } g_v;     // the one you have. sure: the player says they're in the trunk
+static struct { struct who who; enum where at; float x, y; int sure, misses, was_in, dead, tied, scared, bagged, posed, pose, bloody; double loose, answer; char name[40]; const char *kin; uint32_t seed; struct person is; struct deal deal; } g_v;     // the one you have. sure: the player says they're in the trunk
 enum job { J_NONE, J_FAMILY, J_PERSON };
 static struct { enum job kind; struct place at; int spot, sum, scam, placed; double money; char name[40], to[24]; } g_d;      // what goes where, for how much
 static struct auction g_a; static int g_a_on; static double g_a_next, g_a_end;
 static struct { int on, stars; struct place at; double until; } g_t;                 // the police, tracing a call
 static struct { int set; struct place at; } g_hide;
 static struct scene_job g_scene; static int g_scening, g_storm, g_next[4], g_nnext;             // what the scene still has to do
-static struct force_job g_force; static int g_forcing, g_scare, g_quiet, g_come, g_high, g_turn; static double g_scare_at, g_scare_end;      // scare: waiting for a gun to be aimed. come: the buyer is due once the phone is out
+static struct force_job g_force; static int g_forcing, g_bagging, g_scare, g_quiet, g_come, g_high, g_turn; static double g_scare_at, g_scare_end, g_auto, g_hold;      // scare: waiting for a gun to be aimed. auto: until then, tie them up once you're close. come: the buyer is due once the phone is out
 static struct { int on, sum, got, busy; double look; int64_t before; struct who who; struct courier_job job; } g_c;      // the courier: who you search for your money
 static struct who g_foe; static int g_foe_ok, g_foe_male;       // the last person they hit
 static struct watch_job g_watch; static struct place_job g_me; static int g_watching, g_known; static double g_look;
@@ -116,7 +116,7 @@ static void the_job(void) {                     // the rows of what's to be brou
     char a[96];
     row(NOTHING, "Drop point", g_d.placed ? "Now walk away" : SPOT_NAME[SPOTS[g_d.spot].kind]); row(WAY, "Show the way", way(&g_d.at));
     snprintf(a, sizeof a, "%s, %s", g_d.to, cash(g_d.sum)); row(NOTHING, "Paid by", a);
-    if (!g_d.placed && g_v.at == TRUNK && g_v.tied) row(GET_OUT, g_forcing ? "One moment..." : "Get them out", " ");
+    if (!g_d.placed && g_v.at == TRUNK && g_v.tied) row(GET_OUT, g_forcing && !g_quiet ? "One moment..." : "Get them out", " ");
     if (!g_d.placed) row(LEFT_IT, "I left them here", dist(&g_d.at) >= THERE_M ? "Go there first" : " ");
     if (!g_d.money) row(CANCEL, g_sure == CANCEL ? "Press again to cancel" : "Cancel the deal", " ");
 }
@@ -150,10 +150,8 @@ static void draw(void) {
         title("open", g_v.name); row(NOTHING, "Where", place());
         if (g_d.kind == J_FAMILY || g_d.kind == J_PERSON) { the_job(); break; }
         if (!g_v.dead) {
-            if (g_v.at == LOOSE) row(g_v.tied ? PUSH : TIE, g_forcing ? "One moment..." : g_v.tied ? "Force them into my car" : "Tie them up", " ");
-            if (g_v.at == TRUNK && g_v.tied) row(GET_OUT, g_forcing ? "One moment..." : "Get them out", " ");
-            if (g_v.at == LOOSE) row(BAG, g_v.bagged ? "Take the bag off" : "Bag over their head", g_v.bagged ? " " : "Needs one nearby");
-            if (g_v.at == LOOSE && g_v.bagged) { row(BAG_UP, "Bag higher", " "); row(BAG_DOWN, "Bag lower", " "); row(BAG_TURN, "Turn the bag", " "); }
+            if (g_v.at == LOOSE) row(g_v.tied ? PUSH : TIE, g_forcing && !g_quiet ? "One moment..." : g_v.tied ? "Force them into my car" : "Tie them up", " ");
+            if (g_v.at == TRUNK && g_v.tied) row(GET_OUT, g_forcing && !g_quiet ? "One moment..." : "Get them out", " ");
             if (g_v.at == LOOSE) row(GO_SCENE, "Set the scene", g_v.posed ? POSES[g_v.pose] : " ");
             if (!yours()) row(STOWED, "They're in my trunk", " ");
             snprintf(a, sizeof a, "A %s", g_v.kin); row(GO_FAMILY, "Call the family", d->state == D_OFF ? "They hung up" : a);
@@ -187,6 +185,8 @@ static void draw(void) {
         if (g_v.at != LOOSE || g_v.dead) row(NOTHING, "Put them on the ground first", " ");
         else {
             row(ALL, g_scening || g_nnext ? "One moment..." : "Do it all", "Pose, blood, storm"); row(POSE, "Pose", g_v.posed ? POSES[g_v.pose] : "None");
+            row(BAG, g_v.bagged ? "Take the bag off" : "Bag over their head", g_v.bagged ? " " : "Needs one nearby");
+            if (g_v.bagged) { row(BAG_UP, "Bag higher", " "); row(BAG_DOWN, "Bag lower", " "); row(BAG_TURN, "Turn the bag", " "); }
             row(BLOODY, "Blood on the floor", g_v.bloody ? "More" : " ");
         }
         row(STORM, "Midnight and thunder", g_storm ? "On" : "Off");
@@ -341,32 +341,46 @@ static void force_done(void *r, int st, void *a) {
     int them = g_v.at && w.a == g_v.who.a && w.b == g_v.who.b;
     if (f->op == F_SCARE) {
         g_quiet = 0; if (!f->ok || !g_scare || g_v.at) return;
-        g_scare = 0; taken(w, f->male); g_v.at = LOOSE; g_v.scared = 1; snprintf(b, sizeof b, "%s gives up. Now tie them up", g_v.name); news(b); if (g_at == AT_HOME) { g_row_at[AT_VICTIM] = 0; if (phone_shown() == 1) go(AT_VICTIM); else redraw(); } return;
+        g_auto = phone_now() + 90; g_scare = 0; taken(w, f->male); g_v.at = LOOSE; g_v.scared = 1; snprintf(b, sizeof b, "%s gives up. Walk up to them", g_v.name); news(b); if (g_at == AT_HOME) { g_row_at[AT_VICTIM] = 0; if (phone_shown() == 1) go(AT_VICTIM); else redraw(); } return;
     }
+    if (f->op == F_CLOSE) { g_quiet = 0; if (f->ok && them && g_auto) { g_auto = 0; news("Hold still..."); force(F_TIE); } return; }
+    if (f->op == F_HOLD) { g_quiet = 0; if (them && f->x != 0) { g_v.x = f->x; g_v.y = f->y; } return; }
     if (f->op == F_PICKUP) {
         if (!g_d.kind || g_d.money) return;
         if (f->ok) { g_d.money = phone_now() + PAY_S; news(g_d.kind == J_FAMILY ? "The family has them back. Wait for the money" : "The buyer drives off. Wait for the money"); forget(); }
         else { snprintf(b, sizeof b, "%s. Walk away instead", f->why); news(b); redraw(); }
         return;
     }
-    if (!f->ok) { news(f->why); redraw(); return; }
+    if (!f->ok) {
+        if (f->op == F_BAG && g_bagging) { g_bagging = 0; snprintf(b, sizeof b, "%s is tied up. No bag around here", g_v.name); news(b); } else news(f->why);
+        redraw(); return;
+    }
     if (f->op == F_TIE) {
         if (!them) { if (g_v.at) return; taken(w, f->male); }
-        g_v.at = LOOSE; g_v.tied = 1; g_v.loose = 0; snprintf(b, sizeof b, "%s is tied up", g_v.name); news(b); if (g_at == AT_HOME) { enter(AT_VICTIM); return; }
-    } else if (them && (f->op == F_BAG || f->op == F_UNBAG)) { g_v.bagged = f->op == F_BAG; status(g_v.bagged ? "Lights out. Not right? Shift it" : "They can see you again"); }
-    else if (them) { g_v.at = f->op == F_PUSH ? TRUNK : LOOSE; g_v.was_in = 1; g_v.sure = 0; news(f->op == F_PUSH ? "They're in your car" : "Out. On the ground"); }
+        g_v.at = LOOSE; g_v.tied = 1; g_v.loose = 0; g_v.x = f->x; g_v.y = f->y; g_auto = 0;
+        if (!g_v.bagged) { g_bagging = 1; force(F_BAG); if (!g_forcing) g_bagging = 0; }      // and the bag right after
+        if (g_at == AT_HOME && phone_shown() == 1) { enter(AT_VICTIM); return; }
+    } else if (them && (f->op == F_BAG || f->op == F_UNBAG)) { g_v.bagged = f->op == F_BAG; snprintf(b, sizeof b, "%s is tied up, bag on", g_v.name); if (g_bagging) news(b); else status(g_v.bagged ? "Lights out. Not right? Shift it" : "They can see you again"); g_bagging = 0; }
+    else if (them) { g_v.x = f->x; g_v.y = f->y; g_v.at = f->op == F_PUSH ? TRUNK : LOOSE; g_v.was_in = 1; g_v.sure = 0; news(f->op == F_PUSH ? "They're in your car" : "Out. On the ground"); }
     redraw();
 }
+static enum force_op g_later; static int g_queued;            // pressed while it was only looking
 static void force(enum force_op op) {
+    if (g_forcing && g_quiet && op != F_HOLD && op != F_CLOSE && op != F_SCARE) { g_later = op; g_queued = 1; return; }
     if (g_forcing) { status("One moment, still busy..."); return; }
-    memset(&g_force, 0, sizeof g_force); g_force.op = op; g_force.who[0] = g_v.who.a; g_force.who[1] = g_v.who.b; g_force.tied = g_v.tied || g_v.scared; g_force.high = g_high; g_force.turn = g_turn; g_force.family = g_d.kind == J_FAMILY;
+    memset(&g_force, 0, sizeof g_force); g_force.op = op; g_force.who[0] = g_v.who.a; g_force.who[1] = g_v.who.b; g_force.tied = g_v.tied || g_v.scared; g_force.x = g_v.x; g_force.y = g_v.y; g_force.high = g_high; g_force.turn = g_turn; g_force.family = g_d.kind == J_FAMILY;
     g_forcing = phone_job(force_run, &g_force, force_done) > 0;
 }
 static void force_tick(double now) {
+    if (g_queued && !g_forcing) { g_queued = 0; g_quiet = 0; force(g_later); }
     if (g_scare && (g_v.at || now > g_scare_end)) { g_scare = 0; if (!g_v.at) news("Nobody was held up"); if (g_at == AT_HOME) redraw(); }
     if (g_scare && !g_forcing && now >= g_scare_at) { g_scare_at = now + 0.6; g_quiet = 1; force(F_SCARE); }
+    if (g_auto && (g_v.at != LOOSE || !g_v.scared || g_v.tied || g_v.dead)) g_auto = 0;
+    if (g_auto && now > g_auto) { g_auto = 0; news("You didn't walk up to them"); }
+    if (g_auto && !g_forcing && now >= g_scare_at) { g_scare_at = now + 0.6; g_quiet = 1; force(F_CLOSE); }
+    if (g_v.at == LOOSE && g_v.tied && !g_v.dead && !g_v.posed && !g_forcing && !g_scening && now >= g_hold) { g_hold = now + 2.5; g_quiet = 1; force(F_HOLD); }      // they stay where you put them
     if (g_come && (!g_d.kind || !g_d.placed || g_d.money)) g_come = 0;
-    if (g_come && !g_forcing && phone_shown() == 1) { g_come = 0; status("Here they come. Keep the phone out"); force(F_PICKUP); }
+    if (g_come && (!g_forcing || g_quiet) && phone_shown() == 1) { g_come = 0; status("Here they come. Keep the phone out"); force(F_PICKUP); }
 }
 // ---- the courier: whoever you knock out has your money on them. You search them, and the game books it ----
 static void courier_done(void *r, int st, void *a) {
@@ -461,8 +475,8 @@ static void press(int r) {
         if (!g_known) { status("Load into story mode first"); return; }
         if (g_hide.set && g_sure != w) { g_sure = w; status("Setting your waypoint..."); show_way(&g_hide.at); redraw(); return; }
         g_sure = 0; g_hide.set = 1; g_hide.at = g_me.at; save(); status("This is your hideout now"); redraw(); return;
-    case SCARE: if (g_v.at) return; g_scare = !g_scare; g_scare_end = phone_now() + 90; status(g_scare ? "Put the phone away and aim a gun at someone" : "Never mind"); redraw(); return;
-    case TIE: if (g_forcing && !g_quiet) return; g_scare = 0; if (g_forcing) { status("One moment, press again"); return; } if (g_v.at && g_v.at != LOOSE) return; status("Hold still..."); force(F_TIE); redraw(); return;
+    case SCARE: if (g_v.at) return; g_scare = !g_scare; g_scare_end = phone_now() + 90; status(g_scare ? "Phone away, aim a gun at them. The rest follows" : "Never mind"); redraw(); return;
+    case TIE: if (g_forcing && !g_quiet) return; g_scare = 0; g_auto = 0; if (g_v.at && g_v.at != LOOSE) return; status("Hold still..."); force(F_TIE); redraw(); return;
     case STORM: if (g_scening || g_nnext) return; scene_go(g_storm ? SC_CALM : SC_STORM); return;
     case CANCEL:
         if (!g_d.kind || g_d.money) return;
@@ -493,13 +507,13 @@ static void press(int r) {
     case THREATEN: deal_threaten(d); wait_for_them(); return;
     case PHOTO: if (!g_v.posed) { status("Set the scene first"); return; } deal_photo(d); wait_for_them(); return;
     case GO_SCENE: status("Make them look worth it"); enter(AT_SCENE); return;
-    case BAG: if (g_forcing || g_v.at != LOOSE) return; status(g_v.bagged ? "Off it goes" : "Looking for a bag..."); force(g_v.bagged ? F_UNBAG : F_BAG); return;
+    case BAG: if ((g_forcing && !g_quiet) || g_v.at != LOOSE) return; status(g_v.bagged ? "Off it goes" : "Looking for a bag..."); force(g_v.bagged ? F_UNBAG : F_BAG); return;
     case BAG_UP: case BAG_DOWN: case BAG_TURN:
-        if (g_forcing || !g_v.bagged) return;
+        if ((g_forcing && !g_quiet) || !g_v.bagged) return;
         if (w == BAG_TURN) g_turn = (g_turn + 1) % 4; else g_high += w == BAG_UP ? 1 : -1;
         phone_pref_set_int("bag_high", g_high); phone_pref_set_int("bag_turn", g_turn); force(F_BAG); return;
-    case PUSH: if (g_forcing || g_v.at != LOOSE) return; status("Get in!"); force(F_PUSH); redraw(); return;
-    case GET_OUT: if (g_forcing || g_v.at != TRUNK) return; status("Out!"); force(F_OUT); redraw(); return;
+    case PUSH: if ((g_forcing && !g_quiet) || g_v.at != LOOSE) return; status("Get in!"); force(F_PUSH); redraw(); return;
+    case GET_OUT: if ((g_forcing && !g_quiet) || g_v.at != TRUNK) return; status("Out!"); force(F_OUT); redraw(); return;
     case ALL: if (g_scening || g_nnext || g_v.at != LOOSE || g_v.dead) return; g_v.pose = 1; g_next[0] = SC_BLOOD; g_next[1] = SC_POSE; g_nnext = 2; status("Midnight..."); scene_go(SC_STORM); redraw(); return;
     case POSE: if (g_scening || g_nnext || g_v.at != LOOSE || g_v.dead) return; if (g_v.posed) g_v.pose = (g_v.pose + 1) % NPOSES; scene_go(SC_POSE); return;
     case BLOODY: if (g_scening || g_nnext || g_v.at != LOOSE) return; scene_go(SC_BLOOD); return;
@@ -521,5 +535,5 @@ void app_event(int ev) {
     else if (PHONE_EV_IS_ROW_FOCUS(ev)) { if (!g_settle) g_focus = PHONE_EV_ROW_OF(ev); }
     else if (ev == PHONE_EV_PAGE(PAGE_HOME)) { if (g_at != AT_HOME) { if (phone_now() - g_opened < 0.6) phone_page(PAGE_SUB); else go((g_at == AT_FAMILY || g_at == AT_AUCTION || g_at == AT_SCENE) && g_v.at ? AT_VICTIM : AT_HOME); } }
     else if (ev == PHONE_EV_SHOWN) { if (g_at != AT_HOME) phone_page(PAGE_SUB); g_settle = phone_now() + SETTLE_S; }
-    else if (ev == PHONE_EV_GAME) { g_wallet = -1; if (g_v.at) status("The game restarted. They're gone"); no_deal(); g_t.on = g_known = g_storm = g_nnext = g_scare = g_come = 0; memset(&g_c, 0, sizeof g_c); forget(); }
+    else if (ev == PHONE_EV_GAME) { g_wallet = -1; if (g_v.at) status("The game restarted. They're gone"); no_deal(); g_t.on = g_known = g_storm = g_nnext = g_scare = g_come = g_bagging = 0; g_auto = 0; memset(&g_c, 0, sizeof g_c); forget(); }
 }

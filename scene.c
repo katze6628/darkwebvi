@@ -5,6 +5,8 @@
 // GTA VI 01.002.001 (what they take, and the poses: VISE; where they are: OpenLeonidaLoader's list)
 #define N_WAKE    0x705ed00ull     // (ped): not knocked out any more
 #define N_IGNORE  0x7064320ull     // (ped, yes): they don't react to anything
+#define N_KEEP    0x703b950ull     // (ped, yes)
+#define N_FREEZE  0x6f641e0ull     // (thing, yes)
 #define N_STOP    0x711db30ull     // (ped, 0): whatever they were doing
 #define N_POSE    0x7142870ull     // (ped, pose, ms, start, 0, heading, 0)
 #define N_HANDS   0x711cbf0ull     // (ped, ms, towards whom, -1, 0)
@@ -32,7 +34,7 @@ void *scene_run(void *arg) {
         if (j->pose == 0 && known(N_HANDS)) { call(id, NULL, 0, me); a[2] = 0xffffffff; a[3] = me[0]; a[4] = me[1]; a[5] = 0xffffffff; a[6] = 0; call(N_HANDS, a, 7, NULL); }
         else { a[2] = POSE[j->pose ? j->pose % NPOSES : 1]; a[3] = 0xffffffff; a[4] = 1; call(N_POSE, a, 8, NULL); }
         break;
-    case SC_FREE: a[2] = 0; maybe(N_IGNORE, a, 3); call(N_STOP, a, 3, NULL); break;
+    case SC_FREE: a[2] = 0; maybe(N_FREEZE, a, 3); maybe(N_KEEP, a, 3); maybe(N_IGNORE, a, 3); call(N_STOP, a, 3, NULL); break;
     case SC_BLOOD:
         if (known(N_BLOOD)) call(N_BLOOD, a, 2, NULL);
         a[2] = 1; if (!known(N_WHERE)) break;
