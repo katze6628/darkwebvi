@@ -5,8 +5,19 @@
 #include "phone.h"
 #include "car/game.h"
 #include "force.h"
-// GTA VI 01.002.001 (what they take: VISE; where they are: OpenLeonidaLoader's list)
-#define N_CLOSEST  0x70385b0ull    // (x and y, z, metres, 1, 1, ped *, 0, 0, -1, 0) -> is there one
+#include "steps.h"
+#define place place_       // (money.h has its own)
+#include "people.h"
+#undef place
+// GTA VI 01.002.001 (what they take, and the models: VISE; where they are: OpenLeonidaLoader's list)
+#define N_AIMS     0x707db30ull    // (player 0) -> free aiming
+#define N_ARMED    0x7177360ull    // (ped, kinds): 4 is guns
+#define N_HANDS    0x711cbf0ull    // (ped, ms, towards whom, -1, 0)
+#define N_OBJECT   0x7019a60ull    // (x and y, z, metres, model, 0, 0) -> the closest one
+#define N_BONE     0x6f69dd0ull    // (thing, bone) -> which
+#define N_ATTACH   0x6f63bb0ull    // (thing, to, bone, x and y, z, turns (2), 0, soft, bumps, person, 2)
+#define N_DETACH   0x6f5b310ull    // (thing, falls, bumps)
+#define HEAD       0x34c53e77u
 #define N_WHERE    0x6f5d2e0ull    // (thing, alive) -> x and y, z
 #define N_EXISTS   0x6f5d230ull
 #define N_DEAD     0x6f5b5b0ull
@@ -30,10 +41,17 @@
 #define MINIVAN    0xAFB9906D03F76A66ull
 static int g_st; static uint64_t g_me[2];
 static int known(uint64_t fn) { uint8_t b[4]; return phone_game_read(fn, b, 4) == PHONE_GAME_OK && !memcmp(b, "\x55\x48\x89\xe5", 4); }
+static const char *name_of(uint64_t fn) {
+    static const struct { uint64_t fn; const char *name; } N[] = {{N_AIMS, "Aiming"}, {N_ARMED, "Armed"}, {N_HANDS, "Hands up"}, {N_OBJECT, "Find a bag"}, {N_BONE, "Their head"}, {N_ATTACH, "Bag on"}, {N_DETACH, "Bag off"}, {N_WHERE, "Where"}, {N_EXISTS, "There"}, {N_DEAD, "Dead"}, {N_HUMAN, "Human"},
+        {N_MALE, "Male"}, {N_SEATED, "Seated"}, {N_WAKE, "Wake up"}, {N_IGNORE, "Stay calm"}, {N_STOP, "Stop"}, {N_ARREST, "Arrest"}, {N_BINDABLE, "Can be cuffed"}, {N_CUFF, "Cuff"}, {N_CUFFED, "Cuffed"}, {N_ENTER, "Get in"}, {N_SEAT, "Put in seat"}, {N_LEAVE, "Get out"}, {N_ENGINE, "Engine"}, {N_WANDER, "Drive off"}, {N_VEHICLE_PED_IS_IN, "Your car"}};
+    for (unsigned i = 0; i < sizeof N / sizeof *N; i++) if (N[i].fn == fn) return N[i].name;
+    return "?";
+}
 static int nat(uint64_t fn, const uint64_t *a, int n, uint64_t r[3]) {
-    uint64_t none[3];
-    if (g_st || !known(fn)) { if (!g_st) phone_log("force: no %#llx", (unsigned long long)fn); return -1; }
-    if ((g_st = phone_native(fn, a, n, r ? r : none, HOW))) phone_log("force: %#llx gave %d", (unsigned long long)fn, g_st);
+    uint64_t none[3]; uint8_t b[4] = {0};
+    if (g_st) return -1;
+    if (!known(fn)) { phone_game_read(fn, b, 4); step(name_of(fn), "other code: %02x %02x %02x %02x", b[0], b[1], b[2], b[3]); return -1; }
+    if ((g_st = phone_native(fn, a, n, r ? r : none, HOW))) step(name_of(fn), "the game didn't answer (%d)", g_st);
     return g_st;
 }
 static uint64_t bits_of(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
@@ -41,14 +59,7 @@ static uint64_t two(float x, float y) { return bits_of(x) | bits_of(y) << 32; }
 static int yes(uint64_t fn, const uint64_t w[2]) { uint64_t a[4] = {w[0], w[1], 0, 0}, r[3] = {0}; return !nat(fn, a, fn == N_SEATED ? 4 : 2, r) && (r[0] & 0xff); }
 static int same(const uint64_t x[2], const uint64_t y[2]) { return x[0] == y[0] && x[1] == y[1]; }
 static int spot(const uint64_t w[2], float p[3]) { uint64_t a[3] = {w[0], w[1], 1}, r[3] = {0}; if (nat(N_WHERE, a, 3, r)) return -1; memcpy(p, r, 12); return p[0] == 0 && p[1] == 0; }
-static int closest(const float p[3], float m, uint64_t who[2]) {
-    static uint64_t out; static int pid; uint64_t z[2] = {0, 0}, r[3] = {0};
-    if (pid != phone_game_pid() || !out) { pid = phone_game_pid(); out = phone_data_alloc("ransom.who", 64); }
-    if (!out || phone_game_write(out, z, 16) != PHONE_GAME_OK) return -1;
-    uint64_t a[10] = {two(p[0], p[1]), bits_of(p[2]), bits_of(m), 1, 1, out, 0, 0, 0xffffffff, 0};
-    if (nat(N_CLOSEST, a, 10, r) || !(r[0] & 0xff) || phone_game_read(out, who, 16) != PHONE_GAME_OK) return -1;
-    return !who[0] && !who[1];
-}
+static int usable(const uint64_t w[2]) { return !same(w, g_me) && yes(N_HUMAN, w) && !yes(N_DEAD, w) && !yes(N_SEATED, w); }
 static void on_foot(const uint64_t w[2]) { uint64_t a[3] = {w[0], w[1], 0}; nat(N_WAKE, a, 2, NULL); a[2] = 1; nat(N_IGNORE, a, 3, NULL); a[2] = 0; nat(N_STOP, a, 3, NULL); }
 static int get_in(const uint64_t w[2], const uint64_t car[2], int walk) {        // on their own feet if they can, else put there
     uint64_t a[8] = {w[0], w[1], car[0], car[1], 0xffffffff, 0xfffffffe, bits_of(1.0f), 0};
@@ -57,59 +68,92 @@ static int get_in(const uint64_t w[2], const uint64_t car[2], int walk) {       
     return 0;
 }
 static int say(struct force_job *j, const char *why) { snprintf(j->why, sizeof j->why, "%s", why); return 0; }
-static int tie(struct force_job *j) {
-    float p[3];
-    if (!j->who[0] && !j->who[1]) {
-        if (spot(g_me, p) || closest(p, 4, j->who) || same(j->who, g_me)) { j->who[0] = j->who[1] = 0; return say(j, "Stand right next to someone"); }
-    }
-    if (!yes(N_EXISTS, j->who) || !yes(N_HUMAN, j->who)) return say(j, "That's not a person");
-    if (yes(N_DEAD, j->who)) return say(j, "They're dead");
-    if (yes(N_SEATED, j->who)) return say(j, "They're in a car");
-    uint64_t a[4] = {g_me[0], g_me[1], j->who[0], j->who[1]}, b[4] = {j->who[0], j->who[1], 1, 0}; j->male = yes(N_MALE, j->who);
-    on_foot(j->who); nat(N_ARREST, a, 4, NULL); usleep(3500000);          // you, the way an officer does it
-    nat(N_BINDABLE, b, 4, NULL); nat(N_CUFF, b, 2, NULL); usleep(600000);
-    uint64_t me[3] = {g_me[0], g_me[1], 0}; nat(N_STOP, me, 3, NULL);
-    if (known(N_CUFFED)) phone_log("force: cuffed %d", yes(N_CUFFED, j->who));
+static int scare(struct force_job *j) {                 // a gun, aimed at someone in front of you
+    static struct someone p[24]; uint64_t a[3] = {0}, r[3] = {0};
+    if (nat(N_AIMS, a, 1, r) || !(r[0] & 0xff)) return 0;
+    a[0] = g_me[0]; a[1] = g_me[1]; a[2] = 4; if (nat(N_ARMED, a, 3, r) || !(r[0] & 0xff)) return 0;
+    int n = people_near(p, 24, 15), best = -1;
+    for (int i = 0; i < n; i++) if (p[i].off < 0.2f && (best < 0 || p[i].off * p[i].away < p[best].off * p[best].away)) best = i;
+    if (best < 0 || !people_ref(&p[best], j->who) || !usable(j->who)) return 0;
+    j->male = yes(N_MALE, j->who); on_foot(j->who);
+    uint64_t h[7] = {j->who[0], j->who[1], 0xffffffff, g_me[0], g_me[1], 0xffffffff, 0}; nat(N_HANDS, h, 7, NULL);
+    if (!g_st) step("Hands up", "%.0f m away", p[best].away);
     return !g_st;
 }
-static int pickup(struct force_job *j) {
-    static struct spawn_job s; float p[3]; uint64_t driver[2] = {0, 0}, w[2]; int found = 0;
-    if (spot(g_me, p)) return say(j, "Nobody came");
-    for (int ring = 0; ring < 3 && !found && !g_st; ring++) for (int i = 0; i < 8 && !found && !g_st; i++) {       // someone from the street drives for them
-        float d = 12.0f + 14.0f * ring, q[3] = {p[0] + d * cosf(i * 0.7853982f), p[1] + d * sinf(i * 0.7853982f), p[2]};
-        found = !closest(q, 9.0f + 4.0f * ring, w) && !same(w, g_me) && !same(w, j->who) && yes(N_HUMAN, w) && !yes(N_DEAD, w) && !yes(N_SEATED, w);
-        if (found) { driver[0] = w[0]; driver[1] = w[1]; }
+static int tie(struct force_job *j) {
+    if (!j->who[0] && !j->who[1]) {
+        static struct someone p[8]; int n = people_near(p, 8, 5), i = 0; step("People near you", "%d", n);
+        for (; i < n; i++) if (people_ref(&p[i], j->who) && usable(j->who)) break;
+        if (i >= n) { j->who[0] = j->who[1] = 0; return say(j, n < 0 ? "Can't see who's around" : "Stand right next to someone"); }
+        step("Closest", "%.1f m away", p[i].away);
     }
-    if (!found) return say(j, "Nobody around to drive for them");
-    memset(&s, 0, sizeof s); s.op = SPAWN_VEHICLE; s.model = j->family ? MINIVAN : VAN; g_any_time = 1; spawn_run(&s); g_any_time = 0;
-    if (s.code != SP_OK && s.code != SP_PARTLY) return say(j, s.code == SP_NOT_SEEN || s.code == SP_REFUSED ? "No room for their van here" : "Their van didn't come");
+    if (yes(N_DEAD, j->who)) return say(j, "They're dead");
+    uint64_t a[4] = {g_me[0], g_me[1], j->who[0], j->who[1]}, b[4] = {j->who[0], j->who[1], 1, 0}, me[3] = {g_me[0], g_me[1], 0}; j->male = yes(N_MALE, j->who);
+    on_foot(j->who); nat(N_ARREST, a, 4, NULL); usleep(3500000);          // you, the way an officer does it
+    nat(N_BINDABLE, b, 4, NULL); nat(N_CUFF, b, 2, NULL); usleep(600000); nat(N_STOP, me, 3, NULL);
+    if (!g_st) step("Cuffed", yes(N_CUFFED, j->who) ? "yes" : "the game says no");
+    return !g_st;
+}
+static uint64_t g_bag[2], g_bagged[2];
+static int bag(struct force_job *j) {                   // one that's lying around: a bin bag, or else a bucket
+    static const uint64_t BAGS[] = {0x08FA33BFBD24691E, 0xFA960E21966D533C, 0x8711B2B2DD0AEA02, 0xFA0ACFDF9BD9AC12, 0xAC6B13F54FA33C25, 0x30B9C7E89456909A, 0xA69F98F0C13F1D66, 0xE2966FF0FCBDB1E6, 0xF17D17287C7857FA,
+        0x1BE83B68E17C94DC, 0x6EBC4E109D2CD003, 0x477989ACB58A41A3, 0xE55F3B7C9FB4AE30, 0x4ABE1EFE84FAB689, 0x2C0846808CB3D8B8, 0x24C33F7BA52ADC1C, 0xB357229F84082A91, 0x6404A07D69BEF0C5};
+    float p[3]; uint64_t r[3] = {0};
+    if (!same(g_bagged, j->who) || ((g_bag[0] || g_bag[1]) && !yes(N_EXISTS, g_bag))) g_bag[0] = g_bag[1] = 0;       // (the last one went with someone else)
+    g_bagged[0] = j->who[0]; g_bagged[1] = j->who[1];
+    if (!g_bag[0] && !g_bag[1]) {
+        if (spot(j->who, p)) return say(j, "Can't see where they are");
+        for (unsigned i = 0; i < sizeof BAGS / sizeof *BAGS && !g_st; i++) {
+            uint64_t a[6] = {two(p[0], p[1]), bits_of(p[2]), bits_of(40), BAGS[i], 0, 0};
+            if (!nat(N_OBJECT, a, 6, r) && (r[0] || r[1]) && yes(N_EXISTS, r)) { g_bag[0] = r[0]; g_bag[1] = r[1]; step("Find a bag", i < 9 ? "a bin bag, kind %u" : "a bucket, kind %u", i < 9 ? i + 1 : i - 8); break; }
+        }
+        if (!g_bag[0] && !g_bag[1]) { step("Find a bag", "none within 40 m"); return say(j, "No bin bag or bucket around here"); }
+    }
+    uint64_t h[3] = {j->who[0], j->who[1], HEAD}; if (nat(N_BONE, h, 3, r) || (int32_t)r[0] < 0) { step("Their head", "not found"); return say(j, "Can't find their head"); }
+    uint64_t a[14] = {g_bag[0], g_bag[1], j->who[0], j->who[1], (uint32_t)r[0], two(0.05f + 0.03f * j->high, 0), 0, two(0, 1.5707964f * j->turn), 0, 0, 0, 0, 1, 2};
+    return !nat(N_ATTACH, a, 14, NULL) && !g_st;
+}
+static int unbag(void) { uint64_t a[4] = {g_bag[0], g_bag[1], 1, 1}; if (a[0] || a[1]) nat(N_DETACH, a, 4, NULL); g_bag[0] = g_bag[1] = 0; return 1; }
+static int pickup(struct force_job *j) {
+    static struct spawn_job s; static struct someone p[24]; uint64_t driver[2] = {0, 0}; int n = people_near(p, 24, 70), i = 0; step("People for the van", "%d", n);
+    for (; i < n && !g_st; i++) if (p[i].away > 4 && people_ref(&p[i], driver) && !same(driver, j->who) && usable(driver)) break;       // someone from the street drives for them
+    if (i >= n) return say(j, "Nobody around to drive for them");
+    memset(&s, 0, sizeof s); s.op = SPAWN_VEHICLE; s.model = j->family ? MINIVAN : VAN; g_any_time = 0; spawn_run(&s);                 // on the phone's own script: on another the game clears it away again
+    step("Van", "result %d", s.code);
+    if (s.code != SP_OK && s.code != SP_PARTLY) return say(j, s.code == SP_NOT_SEEN || s.code == SP_REFUSED ? "No room for their van here" : s.code == SP_AWAY ? "Keep the phone out until they're here" : "Their van didn't come");
     uint64_t van[2] = {g_last[0], g_last[1]}, d[8] = {driver[0], driver[1], van[0], van[1], 0xffffffff}, e[5] = {van[0], van[1], 1, 1, 0};
     on_foot(driver); nat(N_SEAT, d, 5, NULL); usleep(500000);
-    if (!yes(N_SEATED, driver)) { delete_car(van); return say(j, "Their driver ran off"); }
+    if (!yes(N_SEATED, driver)) { step("Driver", "didn't get in"); delete_car(van); return say(j, "Their driver ran off"); }
     nat(N_ENGINE, e, 5, NULL);
     if (!j->tied) on_foot(j->who);
-    if (!get_in(j->who, van, 1)) return say(j, "They won't get in the van");
+    if (!get_in(j->who, van, 1)) { step("Your victim", "didn't get in"); return say(j, "They won't get in the van"); }
     usleep(1500000);
     d[4] = bits_of(16.0f); d[5] = 0x104083; d[6] = 0; nat(N_WANDER, d, 7, NULL);
+    if (!g_st) step("Van", "drove off");
     return !g_st;
 }
 void *force_run(void *arg) {
-    struct force_job *j = arg; uint64_t r[3] = {0}, id = phone_sym("PLAYER_PED_ID"), car[3] = {0}; struct place c, me; g_st = 0; j->ok = 0; j->why[0] = 0;
-    if (setup() != SP_OK || !id) { say(j, "Load into story mode first"); return NULL; }
-    if ((g_st = phone_native(id, NULL, 0, r, HOW))) { say(j, "Keep the phone out until it's done"); return NULL; }
+    struct force_job *j = arg; uint64_t r[3] = {0}, id = phone_sym("PLAYER_PED_ID"), car[3] = {0}; g_st = 0; j->ok = 0; j->why[0] = 0;
+    if (!phone_game_pid() || phone_game_supported() != 1 || !phone_syms_ready() || !id) { say(j, "Load into story mode first"); return NULL; }
+    if ((g_st = phone_native(id, NULL, 0, r, HOW))) { step("You", "the game didn't answer (%d)", g_st); say(j, "Keep the phone out until it's done"); return NULL; }
     g_me[0] = r[0]; g_me[1] = r[1];
     if (!r[0] && !r[1]) { say(j, "Load into story mode first"); return NULL; }
     switch (j->op) {
+    case F_SCARE: j->ok = scare(j); if (g_st) return NULL; break;
     case F_TIE: j->ok = tie(j); break;
+    case F_BAG: j->ok = bag(j); break;
+    case F_UNBAG: j->ok = unbag(); break;
     case F_PUSH: {
-        uint64_t a[3] = {g_me[0], g_me[1], 1};
+        uint64_t a[3] = {g_me[0], g_me[1], 1}; float me[3], c[3];
         nat(N_VEHICLE_PED_IS_IN, a, 3, car);
-        if ((!car[0] && !car[1]) || car_where(car, &c) || player_place(&me) || hypotf(c.x - me.x, c.y - me.y) > 25) { say(j, "Your car has to be close"); break; }
+        if ((!car[0] && !car[1]) || (!spot(g_me, me) && !spot(car, c) && hypotf(c[0] - me[0], c[1] - me[1]) > 25)) { step("Your car", !car[0] && !car[1] ? "you have none" : "too far"); say(j, "Your car has to be close"); break; }
         if (!j->tied) on_foot(j->who);
         j->ok = get_in(j->who, car, 1); if (!j->ok) say(j, "There's no seat for them"); break;
     }
     case F_OUT: { uint64_t a[4] = {j->who[0], j->who[1], 0, 0}; nat(N_LEAVE, a, 4, NULL); for (int i = 0; i < 15 && yes(N_SEATED, j->who); i++) usleep(400000); j->ok = !yes(N_SEATED, j->who); if (!j->ok) say(j, "They won't get out"); break; }
-    case F_PICKUP: j->ok = pickup(j); break;
+    case F_PICKUP:
+        if (setup() != SP_OK) { step("Car code", "isn't in (%d)", setup()); say(j, "Their van can't come"); break; }
+        j->ok = pickup(j); break;
     }
     if (g_st) { j->ok = 0; say(j, "Keep the phone out until it's done"); }
     return NULL;

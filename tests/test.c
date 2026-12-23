@@ -37,9 +37,12 @@ YES(n_exists, !P[i].gone) YES(n_dead, P[i].dead) YES(n_car, P[i].in_car) YES(n_p
 static void map(u64 at, size_t n) { for (u64 p = at & ~0xfffull; p < at + n; p += 0x1000) mmap((void *)p, 0x1000, 7, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0); }
 static int mapped(u64 a, uint32_t n) { return (a >= 0x20000000 && a + n <= 0x20012000) || (a >= 0x30000000 && a + n <= 0x30040000); }
 static u64 ped_ptr;
+static void crowd(void);
 static int g_read(uint64_t at, void *b, uint32_t n) {
+    if (at == 0xe0ece80) { crowd(); u64 v = 0x50000000; memcpy(b, &v, 8); return PHONE_GAME_OK; }
+    if (at >= 0x50000000 && at + n <= 0x5000a000) { memcpy(b, (void *)at, n); return PHONE_GAME_OK; }
     static const uint8_t C[24] = {0x89,0xf8,0x25,0,0,0x3e,0,0x3d,0,0,6,0,0x75,0x3a,0x81,0xe7,0xff,0xff,1,0,0x0f,0xaf,0x3d,0xd1}, A[24] = {0x55,0x48,0x89,0xe5,0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x53,0x48,0x81,0xec,0x48,1,0,0,0x4c,0x8b,0x2d,0x5d};
-    if (at == 0x1edff60) memcpy(b, C, n); else if (at == 0x1eddb30) memcpy(b, A, n); else if ((at >> 16) == 0x711 || (at >> 16) == 0x6fb || (at >> 16) == 0x6fc || (at >> 16) == 0x714 || (at >> 16) == 0x713 || (at >> 16) == 0x712 || (at >> 16) == 0x6f4 || (at >> 16) == 0x6ee || (at >> 16) == 0x6ef || (at >> 16) == 0x719 || (at >> 16) == 0x6f1 || (at >> 16) == 0x6f5 || (at >> 16) == 0x6f7 || (at >> 16) == 0x6f2 || (at >> 16) == 0x703 || (at >> 16) == 0x704 || (at >> 16) == 0x705 || (at >> 16) == 0x706 || (at >= 0x40000000 && at + n <= 0x40010000) || at == (u64)&ped_ptr || mapped(at, n)) memcpy(b, (void *)at, n); else return PHONE_GAME_FAULT;
+    if (at == 0x1edff60) memcpy(b, C, n); else if (at == 0x1eddb30) memcpy(b, A, n); else if ((at >> 16) == 0x711 || (at >> 16) == 0xc9 || (at >> 16) == 0x707 || (at >> 16) == 0x701 || (at >> 16) == 0x717 || (at >> 16) == 0x6f6 || (at >> 16) == 0x6fb || (at >> 16) == 0x6fc || (at >> 16) == 0x714 || (at >> 16) == 0x713 || (at >> 16) == 0x712 || (at >> 16) == 0x6f4 || (at >> 16) == 0x6ee || (at >> 16) == 0x6ef || (at >> 16) == 0x719 || (at >> 16) == 0x6f1 || (at >> 16) == 0x6f5 || (at >> 16) == 0x6f7 || (at >> 16) == 0x6f2 || (at >> 16) == 0x703 || (at >> 16) == 0x704 || (at >> 16) == 0x705 || (at >> 16) == 0x706 || (at >= 0x40000000 && at + n <= 0x40010000) || at == (u64)&ped_ptr || mapped(at, n)) memcpy(b, (void *)at, n); else return PHONE_GAME_FAULT;
     return PHONE_GAME_OK; }
 static int g_write(uint64_t at, const void *b, uint32_t n) { if (at >= 0x40000000 && at < 0x40010000) assert(n == 4); else { assert((n == 8 || at >= (u64)HEAP + 0x3f000) && at >= (u64)HEAP && at < (u64)HEAP + 0x40000); writes += at < (u64)HEAP + 0x3f000; } memcpy((void *)at, b, n); return PHONE_GAME_OK; }
 static int g_native(uint64_t fn, const uint64_t *a, int n, uint64_t r[3], unsigned f) {
@@ -61,12 +64,25 @@ static void pick(const char *t) { desktop_advance(500); int r = row_of(t); if (r
 static void back(void) { desktop_advance(700); desktop_event(PHONE_EV_PAGE(0)); settle(); }
 static int says(const char *t) { if (strstr(S->texts[TXT_STATUS], t)) return 1; printf("status \"%s\", wanted \"%s\"\n", S->texts[TXT_STATUS], t); return 0; }
 extern int fake_no_room, fake_vans, fake_gone; extern uint64_t fake_model; extern struct place_ { float x, y, z, fx, fy; } fake_car, fake_me;
-uint64_t __wrap_phone_data_alloc(const char *tag, uint32_t n) { assert(!strcmp(tag, "ransom.who") && n == 64); return (u64)HEAP + 0x3f000; }
 int __real_usleep(unsigned); int __wrap_usleep(unsigned us) { return __real_usleep(us / 400); }      // (the app waits for people to walk; the test doesn't)
-static int next_to, driver, arrests, hands, pools, storm, wanders, stubborn, no_car;
+static int next_to, driver, arrests, hands, pools, aiming, armed = 1, off_to_side, bag_near, attached, detached, storm, wanders, stubborn, no_car;
 static int ped(const u64 *a) { assert((a[0] >> 12) == 1 && a[1] == 7); return (int)a[0] & 0xfff; }
-static void n_where(struct ctx *c) { assert(c->n == 3 && c->a[2] == 1); float p[3] = {ped(c->a) == 1 ? 500 : 501, 600, 20}; memcpy(c->r, p, 12); }
-static void n_closest(struct ctx *c) { float p[2], m; assert(c->n == 10 && c->a[3] == 1 && c->a[4] == 1 && c->a[8] == 0xffffffff && !c->a[6] && !c->a[7] && !c->a[9]); memcpy(p, c->a, 8); memcpy(&m, &c->a[2], 4); int i = m < 5 ? next_to : p[0] > 520 ? driver : 1; c->r[0] = i != 0; u64 w[2] = {0x1000 + (u64)i, 7}; if (i) memcpy((void *)c->a[5], w, 16); }
+static void n_where(struct ctx *c) { assert(c->n == 3 && c->a[2] == 1); if (c->a[1] == 9) { float q[3] = {fake_car.x, 600, 20}; memcpy(c->r, q, 12); return; } float p[3] = {ped(c->a) == 1 ? 500 : 501, 600, 20}; memcpy(c->r, p, 12); }
+static uint8_t *const CROWD = (uint8_t *)0x50000000;
+static void crowd(void) {       // the game's list of people, as it is now: whoever is next to you, and someone down the street
+    float me[2]; int16_t s[2]; memcpy(me, PED + 0x70, 8); memcpy(s, PED + 0x7c, 4); memset(CROWD + 0x1000, 0, 0x9000); u64 obj = (u64)CROWD + 0x2000, st = (u64)CROWD + 0x1000; uint32_t size = 0x100, n = 64, mask = 0x1ffff;
+    memcpy(CROWD, &obj, 8); memcpy(CROWD + 8, &size, 4); memcpy(CROWD + 12, &n, 4); memcpy(CROWD + 0x20, &st, 8); memcpy(CROWD + 0x28, &mask, 4);
+    for (int k = 0; k < 2; k++) { int i = k ? driver : next_to; if (!i) continue; uint8_t *e = CROWD + 0x2000 + i * 0x100; float p[3] = {me[0] + (k ? 3 : off_to_side ? 1.5f : 0.05f), me[1] + (k ? 20 : 2), 20}; memcpy(p + 2, PED + 0x78, 4); uint32_t id = 0x60000 | (uint32_t)i;
+        ((uint32_t *)st)[i] = 0x3ffff; e[0x30] = 3; memcpy(e + 0x70, p, 12); memcpy(e + 0x7c, s, 4); memcpy(e + 0x9c, &id, 4); }
+}
+static void f_ref(uint8_t *e, u64 *ref, int how) { assert(how == 2 && e >= CROWD + 0x2000); ref[0] = 0x1000 + (u64)(e - CROWD - 0x2000) / 0x100; ref[1] = 7; }
+static void n_aims(struct ctx *c) { assert(c->n == 1 && !c->a[0]); c->r[0] = aiming; }
+static void n_armed(struct ctx *c) { assert(c->n == 3 && ped(c->a) == 1 && c->a[2] == 4); c->r[0] = armed; }
+static void n_object(struct ctx *c) { float m; assert(c->n == 6 && !c->a[4] && !c->a[5]); memcpy(&m, &c->a[2], 4); assert(m == 40); if (bag_near && c->a[3] == 0x1BE83B68E17C94DCull) { c->r[0] = 0x1000 + 63; c->r[1] = 7; } }
+static void n_bone(struct ctx *c) { assert(c->n == 3 && c->a[2] == 0x34c53e77); c->r[0] = 12; }
+static float bag_at, bag_turn;
+static void n_attach(struct ctx *c) { assert(c->n == 14 && ped(c->a) == 63 && ped(c->a + 2) > 1 && c->a[4] == 12 && c->a[12] == 1 && c->a[13] == 2); memcpy(&bag_at, &c->a[5], 4); memcpy(&bag_turn, (uint8_t *)&c->a[7] + 4, 4); attached++; }
+static void n_detach(struct ctx *c) { assert(c->n == 4 && ped(c->a) == 63); detached++; }
 static void n_seated(struct ctx *c) { assert(c->n == 4 || c->n == 5); c->r[0] = P[ped(c->a)].seated; }
 static void n_wake(struct ctx *c) { assert(c->n == 2); P[ped(c->a)].awake = 1; }
 static void n_calm(struct ctx *c) { assert(c->n == 3); P[ped(c->a)].calm = (int)c->a[2]; }
@@ -129,10 +145,10 @@ int main(void) {
       printf("auctions: $%ld each, $%d to $%d, %d%% scams, ages %d to %d\n", sum / n, lo, hi, scams * 100 / n, young, old); assert(hi < 20000); }
     { FILE *f = fopen("ransom.txt", "w"); fputs("ransom1 1500 2 4000 9\n", f); fclose(f); }
     map((u64)PED, 0x1000); map((u64)CODE, 0x1000); map((u64)HEAP, 0x40000); function(0x1edff60, f_component); function(0x1eddb30, f_amount); function(0x707c1d0, n_id); function(0x71165a0, n_way); function(0x6fb9f60, n_stars);
-    { static const struct { u64 at; void *fn; } N[] = {{0x6f5d2e0, n_where}, {0x70385b0, n_closest}, {0x6eecea0, n_seated}, {0x705ed00, n_wake}, {0x7064320, n_calm}, {0x711db30, n_stop}, {0x711de10, n_arrest}, {0x70435d0, n_bind}, {0x7119af0, n_cuff}, {0x711c520, n_cuffed}, {0x6eecbe0, n_enter}, {0x6eed140, n_seat}, {0x712d810, n_leave}, {0x719abf0, n_engine}, {0x7133b20, n_wander}, {0x6eeeb50, n_mycar}, {0x7142870, n_pose}, {0x711cbf0, n_hands}, {0x6f4f920, n_blood}, {0x6f4f8d0, n_pool}, {0x6f144d0, n_clock}, {0x6fc52e0, n_weather}, {0x7036a10, n_money}, {0x6fc9bc0, n_loot}, {0x7035a50, n_has}};
+    { static const struct { u64 at; void *fn; } N[] = {{0x6f5d2e0, n_where}, {0x707db30, n_aims}, {0x7177360, n_armed}, {0x7019a60, n_object}, {0x6f69dd0, n_bone}, {0x6f63bb0, n_attach}, {0x6f5b310, n_detach}, {0xc962f0, f_ref}, {0x6eecea0, n_seated}, {0x705ed00, n_wake}, {0x7064320, n_calm}, {0x711db30, n_stop}, {0x711de10, n_arrest}, {0x70435d0, n_bind}, {0x7119af0, n_cuff}, {0x711c520, n_cuffed}, {0x6eecbe0, n_enter}, {0x6eed140, n_seat}, {0x712d810, n_leave}, {0x719abf0, n_engine}, {0x7133b20, n_wander}, {0x6eeeb50, n_mycar}, {0x7142870, n_pose}, {0x711cbf0, n_hands}, {0x6f4f920, n_blood}, {0x6f4f8d0, n_pool}, {0x6f144d0, n_clock}, {0x6fc52e0, n_weather}, {0x7036a10, n_money}, {0x6fc9bc0, n_loot}, {0x7035a50, n_has}};
       for (unsigned i = 0; i < sizeof N / sizeof *N; i++) function(N[i].at, N[i].fn); }
     function(0x7063b80, n_carries); function(0x7046ca0, n_fights); function(0x7053f30, n_carrier); function(0x6f5d230, n_exists); function(0x6f5b5b0, n_dead); function(0x6f70550, n_car); function(0x6f5b4f0, n_ped); function(0x70343c0, n_human); function(0x7033d40, n_male); function(0x6f2d010, n_out);
-    map(0x7113d60, 0x2000);
+    map(0x7113d60, 0x2000); map(0x50000000, 0xa000); { float f[2] = {0, 1}; memcpy(PED + 0x50, f, 8); }
     comp[3] = (u64)INV; ped_ptr = (u64)PED; PED[0x30] = 3; uint32_t h = 0x60005; memcpy(PED + 0x9c, &h, 4);
     { u64 a = (u64)HEAP + 0x3000, b = (u64)HEAP + 0x5ff0, c = (u64)ITEM(0); memcpy(INV + 0x40, &a, 8); memcpy((void *)(a + 0xff8 - 0x800), &b, 8); memcpy((void *)(b + 0x18), &c, 8); }
     item(0, 6250, 0x7c407083); item(1, 48300, 0x7c407083); item(2, 0, 0x7c407083); item(3, 900, 0x7c407083); item(4, 6250, 0x1234);
@@ -159,7 +175,7 @@ int main(void) {
             assert(row_of("Police trace") < 0); desktop_event(PHONE_EV_ROW(0)); settle(); pick("Call it off"); pick("Press again"); assert(row_of("Nobody") == 0 && says("never saw")); put(i); continue; }
         assert(ways); { float d = hypotf(way_[0] - x0, way_[1] - 300); assert(d > 400 && d < 2500); }
         pick("I left them"); assert(says("isn't the drop")); to_drop(); pick("I left them"); assert(says("Take them out"));
-        driver = 0; put(i); assert(says("Walk away") && !strcmp(val("Drop point"), "Now walk away")); carry(i); assert(strcmp(val("Drop point"), "Now walk away")); put(i); walk(); assert(says("wait for the money")); P[i].gone = 1; home(); wait_s(17);
+        driver = 0; put(i); settle(); assert(says("Walk away") && !strcmp(val("Drop point"), "Now walk away")); carry(i); assert(strcmp(val("Drop point"), "Now walk away")); put(i); walk(); assert(says("wait for the money")); P[i].gone = 1; home(); wait_s(17);
         if (row_of("Collect") < 0) { assert(says("police") && row_of("Police trace") > 0); tricks++; assert(*qty(0) == before); at(x0 + 5000, 300, 5); wait_s(62); assert(copped == cops); continue; }
         paid++; if (paid == 5) { pockets(19900); pick("Or straight"); assert(says("$100 added") && *qty(0) == 20000 && row_of("Collect") > 0); pick("Or straight"); assert(says("can't hold") && *qty(0) == 20000); pockets(6250); before = 6250; }
         pick("Or straight"); assert(says("Buy something") && *qty(0) > before && row_of("Collect") < 0); if (*qty(0) > 12000) pockets(6250);
@@ -177,7 +193,7 @@ int main(void) {
     }
     pockets(6250); printf("auctions, on the phone: %d sold, %d scams\n", sold, scams); assert(sold > 10 && scams);
     // ---- tied up, forced into the car, and fetched by the buyer ----
-    memset(P, 0, sizeof P); driver = 0; fake_me.x = fake_car.x = 500; home(); next_to = 0; pick("Tie up"); wait_s(5); assert(says("right next to")); next_to = 5; P[5].animal = 1; pick("Tie up"); wait_s(5); assert(says("not a person")); next_to = 6; P[6].dead = 1; pick("Tie up"); wait_s(5); assert(says("dead"));
+    memset(P, 0, sizeof P); driver = 0; fake_me.x = fake_car.x = 500; home(); next_to = 0; pick("Tie up"); wait_s(5); assert(says("right next to")); next_to = 5; P[5].animal = 1; pick("Tie up"); wait_s(5); assert(says("right next to")); next_to = 6; P[6].dead = 1; pick("Tie up"); wait_s(5); assert(says("right next to"));
     int rides = 0, coll = 0; for (int i = 7; i < 30; i++) {
         at(-900 + i * 30, 300, 5); next_to = i; pick("Tie up"); wait_s(6); assert(says("is tied up") && arrests == i - 6 && P[i].cuffed && P[i].calm && P[i].awake && !strcmp(val("Where"), "Tied up")); next_to = 0; wait_s(95); assert(!strcmp(val("Where"), "Tied up"));      // they don't walk off
         if (i == 7) { no_car = 1; pick("Force"); wait_s(3); assert(says("has to be close")); no_car = 0; fake_car.x = 600; pick("Force"); wait_s(3); assert(says("has to be close")); fake_car.x = 505; stubborn = 1; }
@@ -186,7 +202,9 @@ int main(void) {
         if (fam) { pick("Call the family"); for (int n = 0; n < 12 && row_of("Ask $500") > 0; n++) { pick(row_of("Take their") > 0 ? "Take their" : "Ask $2,500"); wait_s(21); } if (row_of("Drop point") < 0) { home(); at(5000, 5000, 5); wait_s(62); desktop_event(PHONE_EV_ROW(0)); settle(); pick("Call it off"); pick("Press again"); assert(!P[i].calm); P[i].gone = 1; continue; } }
         else { pick("Sell at"); pick("Put them up"); wait_s(30); pick("Sell to"); }
         to_drop(); driver = i == 8 ? 0 : 50; fake_no_room = i == 10; int v = fake_vans, w = wanders;
-        pick("Get them out"); wait_s(1); assert(!P[50].dead);
+        if (i == 9) { desktop_phone(1, 1, 0); }
+        pick("Get them out"); if (i == 9) { wait_s(4); assert(fake_vans == v); desktop_phone(1, 1, 1); }      // they only come with the phone out
+        wait_s(1); assert(!P[50].dead);
         if (i == 8 || i == 10) { assert(says("Walk away") && wanders == w && row_of("Drop point") > 0); walk(); assert(says("wait for the money")); }
         else { assert(says(fam ? "has them back" : "drives off") && fake_vans == v + 1 && wanders == w + 1 && P[i].seated && P[50].seated && fake_model == (fam ? 0xAFB9906D03F76A66ull : 0xF1F7FF01F23FE089ull)); rides++; }
         P[i].gone = 1; memset(&P[50], 0, sizeof P[50]); home(); wait_s(17); if (row_of("Collect") < 0) { at(5000, 5000, 5); wait_s(62); continue; }
@@ -196,6 +214,11 @@ int main(void) {
         pockets(6255); wait_s(4); assert(row_of("Courier") > 0); pockets(6255 + have); wait_s(4); assert(says("off the courier") && (row_of("Collect") < 0) == (have == owed)); coll++; P[55].dead = 0; P[55].money = 0; pockets(6250); if (row_of("Or straight") > 0) pick("Or straight");
     }
     printf("tied up: %d fetched, %d couriers\n", rides, coll); assert(rides > 10 && coll > 6);
+    // ---- held up with a gun, tied up, and a bag ----
+    memset(P, 0, sizeof P); driver = 0; at(-900, 300, 5); home(); next_to = 41; pick("Hold someone"); assert(says("aim a gun")); wait_s(3); assert(row_of("Nobody") == 0); aiming = 1; armed = 0; wait_s(3); assert(row_of("Nobody") == 0); armed = 1; off_to_side = 1; wait_s(3); assert(row_of("Nobody") == 0 && !hands); off_to_side = 0; desktop_phone(1, 1, 0); wait_s(3); assert(says("gives up") && hands == 1 && P[41].calm); aiming = 0; desktop_phone(1, 1, 1); settle(); desktop_event(PHONE_EV_ROW(0)); settle(); assert(!strcmp(val("Where"), "Hands up")); wait_s(95); assert(!strcmp(val("Where"), "Hands up"));
+    { int k = arrests; next_to = 0; pick("Tie them up"); wait_s(5); assert(says("is tied up") && arrests == k + 1 && P[41].cuffed); }
+    pick("Bag over"); wait_s(2); assert(says("No bin bag")); bag_near = 1; pick("Bag over"); wait_s(2); assert(says("Lights out") && attached == 1 && !strcmp(val("Where"), "Tied up, bag on")); { float h0 = bag_at; pick("Bag higher"); assert(attached == 2 && bag_at > h0); pick("Turn the bag"); assert(bag_turn > 1.5f); pick("Turn the bag"); pick("Turn the bag"); pick("Turn the bag"); pick("Bag lower"); assert(bag_at == h0 && bag_turn == 0); }
+    pick("Take the bag"); assert(detached == 1 && !strcmp(val("Where"), "Tied up")); home(); pick("What the game"); assert(row_of("Find a bag") >= 0); home(); desktop_event(PHONE_EV_ROW(0)); settle(); pick("Call it off"); pick("Press again"); next_to = 0; pick("Hold someone"); wait_s(95); assert(says("Nobody was held up")); hands = 0;
     // ---- the scene ----
     pockets(6250); next_to = 40; pick("Tie up"); wait_s(6); pick("Set the scene"); pick("Do it all"); wait_s(3); assert(storm == 1 && pools == 1 && P[40].pose == 0x007211b5 && !strcmp(val("Pose"), "Begging") && !strcmp(val("Midnight"), "On"));
     pick("Pose"); assert(!strcmp(val("Pose"), "Broken") && P[40].pose == 0xa7f95286); for (int i = 0; i < 4; i++) pick("Pose"); assert(!strcmp(val("Pose"), "Hands up") && hands == 1); pick("Midnight"); assert(!storm && says("Morning")); pick("Blood"); assert(pools == 2);

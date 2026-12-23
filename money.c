@@ -48,6 +48,7 @@ static enum game_code setup(void) {
     g_cave = at; g_pid = pid;
     return G_OK;
 }
+enum game_code cave_at(uint64_t *at) { enum game_code c = setup(); *at = g_cave; return c; }
 static enum game_code player(uint8_t e[0xa0]) {      // the start of the player's entity
     uint64_t slot = phone_sym("PLAYER_PED_PTR"), ent;
     if (!slot) return G_WRONG_GAME;

@@ -8,7 +8,7 @@ int player_place(struct place *p) { *p = fake_me; return 0; }
 int car_where(const uint64_t ref[2], struct place *p) { if (ref[1] != 9) return -1; *p = fake_car; return 0; }
 int delete_car(const uint64_t ref[2]) { fake_gone++; return 1; }
 void *spawn_run(void *arg) {
-    struct spawn_job *j = arg; assert(j->op == SPAWN_VEHICLE && !j->get_in && !j->replace && g_any_time);
+    struct spawn_job *j = arg; assert(j->op == SPAWN_VEHICLE && !j->get_in && !j->replace && !g_any_time);
     if (fake_no_room) { j->code = SP_NOT_SEEN; return NULL; }
     fake_vans++; fake_model = j->model; g_last[0] = 0x3000 + (uint64_t)fake_vans; g_last[1] = 9; j->code = SP_OK; return NULL;
 }

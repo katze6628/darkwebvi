@@ -1,6 +1,7 @@
 #include <string.h>
 #include "phone.h"
 #include "scene.h"
+#include "steps.h"
 // GTA VI 01.002.001 (what they take, and the poses: VISE; where they are: OpenLeonidaLoader's list)
 #define N_WAKE    0x705ed00ull     // (ped): not knocked out any more
 #define N_IGNORE  0x7064320ull     // (ped, yes): they don't react to anything
@@ -19,8 +20,8 @@ const char *const POSES[NPOSES] = {"Hands up", "Begging", "Broken", "Terrified",
 static const uint32_t POSE[NPOSES] = {0, 0x007211b5, 0xa7f95286, 0x75fe6929, 0x6f797360, 0x25aba0af};
 static int g_st;
 static int known(uint64_t fn) { uint8_t b[4]; return phone_game_read(fn, b, 4) == PHONE_GAME_OK && !memcmp(b, "\x55\x48\x89\xe5", 4); }
-static void call(uint64_t fn, const uint64_t *a, int n, uint64_t r[3]) { uint64_t none[3]; if (!g_st && (g_st = phone_native(fn, a, n, r ? r : none, HOW))) phone_log("scene: %#llx gave %d", (unsigned long long)fn, g_st); }
-static void maybe(uint64_t fn, const uint64_t *a, int n) { if (known(fn)) call(fn, a, n, NULL); else phone_log("scene: no %#llx", (unsigned long long)fn); }      // nice to have
+static void call(uint64_t fn, const uint64_t *a, int n, uint64_t r[3]) { uint64_t none[3]; if (!g_st && (g_st = phone_native(fn, a, n, r ? r : none, HOW))) step("Scene", "%#llx didn't answer (%d)", (unsigned long long)fn, g_st); }
+static void maybe(uint64_t fn, const uint64_t *a, int n) { if (known(fn)) call(fn, a, n, NULL); else step("Scene", "%#llx is other code", (unsigned long long)fn); }      // nice to have
 void *scene_run(void *arg) {
     static const uint64_t MUST[] = {N_POSE, N_STOP, N_POOL, N_WEATHER, N_STOP}; struct scene_job *j = arg; uint64_t a[8] = {j->who.a, j->who.b}, r[3] = {0}, me[3] = {0}, id = phone_sym("PLAYER_PED_ID"); g_st = 0;
     if (!phone_game_pid() || phone_game_supported() < 0 || !phone_syms_ready()) { j->code = G_NOT_READY; return NULL; }

@@ -11,6 +11,7 @@ enum game_code { G_OK, G_NOT_READY, G_WRONG_GAME, G_HOST, G_AWAY,
     G_CANCELLED };
 #define WALLET_MAX 20000
 struct pay_job { enum game_code code; int64_t change, wallet, was, bank; char why[64]; };       // change: below 0 takes. wallet: what's in it now. why: what happened, for the Money page
+enum game_code cave_at(uint64_t *at);           // our code in the game: put in when it isn't yet
 void *pay_run(void *job);
 struct screen_job { int64_t was, bank, now; int found; };      // the amount the game shows; found 1: changed
 void *screen_run(void *job);
