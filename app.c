@@ -12,6 +12,7 @@
 #include "family.h"
 #include "force.h"
 #include "household.h"
+#include "life.h"
 #include "market.h"
 #include "memory.h"
 #include "money.h"
@@ -19,9 +20,11 @@
 #include "spots.h"
 #include "steps.h"
 #include "watch.h"
+#include "words.h"
+#include "papers.h"
 
 enum { PAGE_HOME, PAGE_SUB };
-enum { AT_HOME, AT_VICTIM, AT_FAMILY, AT_AUCTION, AT_SCENE, AT_SOLD, AT_STORY, AT_KIN, AT_HOW, AT_CHECK, NPLACES };
+enum { AT_HOME, AT_VICTIM, AT_FAMILY, AT_AUCTION, AT_SCENE, AT_SOLD, AT_STORY, AT_KIN, AT_WALLET, AT_LIFE, AT_HOW, AT_CHECK, NPLACES };
 #define ROWS 32
 #define SETTLE_S 0.35
 #define LOOSE_S 90           // out of the trunk this long, with no deal: they got away
@@ -32,7 +35,7 @@ enum { AT_HOME, AT_VICTIM, AT_FAMILY, AT_AUCTION, AT_SCENE, AT_SOLD, AT_STORY, A
 #define TRACE_M 250.0f       // and look this far around where it was made
 #define AUCTION_S 75
 enum { NOTHING = -1, GO_VICTIM = -2, GO_HOW = -3, GO_CHECK = -4, COLLECT = -5, STOWED = -6, OFFER = -7, TALK = -8, LEFT_IT = -9, DROP = -10, WALLET = -11, GO_FAMILY = -12, GO_AUCTION = -13, GO_SCENE = -14,
-    THREATEN = -15, START = -16, ACCEPT = -17, WAY = -18, CANCEL = -19, HIDE = -20, TIE = -21, PUSH = -22, GET_OUT = -23, ALL = -24, POSE = -25, BLOODY = -26, STORM = -27, PHOTO = -28, DIRECT = -29, SCARE = -30, BAG = -31, BAG_UP = -32, BAG_DOWN = -33, BAG_TURN = -34, GO_SOLD = -35, TIP = -36, GO_ROUGH = -37, GO_KIN = -38, SOLD = 200, ASK = 100 };
+    THREATEN = -15, START = -16, ACCEPT = -17, WAY = -18, CANCEL = -19, HIDE = -20, TIE = -21, PUSH = -22, GET_OUT = -23, ALL = -24, POSE = -25, BLOODY = -26, STORM = -27, PHOTO = -28, DIRECT = -29, SCARE = -30, BAG = -31, BAG_UP = -32, BAG_DOWN = -33, BAG_TURN = -34, GO_SOLD = -35, TIP = -36, GO_ROUGH = -37, GO_KIN = -38, GO_WALLET = -39, NEXT = -40, GO_LIFE = -41, YES = -42, NO = -43, TRY = 300, SOLD = 200, ASK = 100 };
 static const int PRICE[] = {500, 1000, 2500, 5000, 7500, 10000};
 #define NPRICES ((int)(sizeof PRICE / sizeof *PRICE))
 static const char *const MEN[] = {"Ray", "Dale", "Hector", "Troy", "Marcus", "Eddie", "Luis", "Wade", "Curtis", "Andre", "Vince", "Omar"}, *const WOMEN[] = {"Tina", "Carla", "Rosa", "Dana", "Brenda", "Yvette", "Marcy", "Lorena", "Sheila", "Gina", "Nadia", "Paula"};
@@ -51,7 +54,10 @@ static struct { int on, looked, found, sum; struct place at; int spot; } g_c;   
 #define SALES 28
 static struct sale g_sale[SALES]; static int g_nsales, g_one; static double g_news;       // who went where, the latest first
 static struct household g_h, g_home[SALES], g_was_h; static int g_nhomes, g_dirty, g_was;       // their families: of the one you have; of the others; and from before the app started
-static uint32_t g_kin_of; static char g_was_case[EXTRA], g_case[EXTRA]; static double g_kept, g_since;
+static uint32_t g_kin_of, g_said; static int g_words, g_sweaty, g_due, g_thing, g_shows = -1, g_wants = -1; static double g_talk, g_eyes; static char g_last[128];       // what they've said to you so far
+static struct life_job g_life; static int g_living, g_tried = -1, g_can[NLIVES], g_mode[NLIVES];       // g_can: 0 not tried, 1 yes, 2 no, 3 the game doesn't do it
+static const char *const LIFE[NLIVES] = {"They look at you", "They make a sound", "They sweat"}, *const LIFE_KEY[NLIVES] = {"life_look", "life_voice", "life_sweat"};
+static char g_was_case[EXTRA], g_case[EXTRA]; static double g_kept, g_since;
 static int g_carry; static double g_carry_end;
 static struct who g_foe; static int g_foe_ok, g_foe_male;       // the last person they hit
 static struct watch_job g_watch; static struct place_job g_me; static int g_watching, g_known; static double g_look;
@@ -124,6 +130,8 @@ static void sales_load(void) {
 // ---- the list ----
 static void row(int what, const char *name, const char *value) { if (g_rows < ROWS) { g_what[g_rows] = what; phone_list_row(0, g_rows++, 0, name, value); } }
 static void line(const char *text) { if (g_rows < ROWS) { g_what[g_rows] = NOTHING; phone_list_row(0, g_rows++, 2, text, " "); } }       // one line, small
+static void picture(enum paper p, const char *a, const char *b) { if (g_rows < ROWS) { g_what[g_rows] = NOTHING; phone_list_row(0, g_rows++, 3, a, b); if (g_wants != (int)p) { g_wants = (int)p; g_shows = -1; } } }
+static void picture_tick(double now) { static double next; if (g_at != AT_WALLET || g_shows == g_wants || g_wants < 0 || now < next || phone_shown() != 1) return; next = now + 0.6; if (!phone_picture(PIC_PAPER, PAPER[g_wants], sizeof PAPER[g_wants])) g_shows = g_wants; }
 static void tall(const char *text) { if (g_rows < ROWS) { g_what[g_rows] = NOTHING; phone_list_row(0, g_rows++, 1, text, " "); } }       // a few lines of text
 static void show(int focus) {
     if (focus >= g_rows) focus = g_rows - 1;
@@ -176,7 +184,7 @@ static void draw(void) {
     case AT_VICTIM:
         if (!g_v.at) { title("open", "nobody"); row(NOTHING, "Nobody in your trunk", " "); return; }
         title("open", g_v.name); row(NOTHING, "Where", place());
-        if (g_d.kind == J_FAMILY || g_d.kind == J_PERSON) { the_job(); snprintf(a, sizeof a, "%d people", g_h.nkin); row(GO_KIN, "Who is missing them", a); break; }
+        if (g_d.kind == J_FAMILY || g_d.kind == J_PERSON) { the_job(); snprintf(a, sizeof a, "%d people", g_h.nkin); row(GO_KIN, "Who is missing them", a); row(GO_WALLET, "Their wallet", " "); if (!g_v.dead && *g_last) tall(g_last); break; }
         if (!g_v.dead) {
             if (g_v.at == LOOSE) row(g_v.tied ? PUSH : TIE, g_forcing && !g_quiet ? "One moment..." : g_v.tied ? "Force them into my car" : "Tie them up", " ");
             if (g_v.at == TRUNK && g_v.tied) row(GET_OUT, g_forcing && !g_quiet ? "One moment..." : "Get them out", " ");
@@ -186,6 +194,9 @@ static void draw(void) {
             row(GO_AUCTION, "Sell at auction", g_a_on ? g_a.top < 0 ? "No bids yet" : cash(g_a.amount) : " ");
         }
         if (!g_v.found) { snprintf(a, sizeof a, "%d people", g_h.nkin); row(GO_KIN, "Who is missing them", a); }
+        if (!g_v.found) row(GO_WALLET, "Their wallet", " ");
+        if (!g_v.dead && *g_last) tall(g_last);
+        if (!g_v.dead && g_v.at == LOOSE && g_v.tied) { int on = 0; for (int i = 0; i < NLIVES; i++) on += g_can[i] == 1; snprintf(a, sizeof a, on ? "%d on" : "Try it", on); row(GO_LIFE, "Make them real", a); }
         row(DROP, g_sure == DROP ? "Press again to forget them" : "Call it off", " ");
         break;
     case AT_FAMILY:
@@ -232,7 +243,7 @@ static void draw(void) {
         if (!q->told) tall("No news yet. It takes a while before anything comes back.");
         for (int i = 0; i < q->told; i++) { story(q, i, t, sizeof t); tall(t); }
         if (!q->home && q->told < STAGES) row(TIP, q->tipped ? "You tipped off the police" : g_sure == TIP ? "Press again: they'll trace you" : "Tip off the police", q->tipped ? "Too soon to tell" : " ");
-        { const struct household *h = family_of(q->seed); if (h) { snprintf(a, sizeof a, "%d people", h->nkin); row(GO_KIN, "Who they left behind", a); } }
+        { const struct household *h = family_of(q->seed); if (h) { snprintf(a, sizeof a, "%d people", h->nkin); row(GO_KIN, "Who they left behind", a); row(GO_WALLET, "Their wallet", " "); } }
         break;
     }
     case AT_KIN: {
@@ -243,6 +254,19 @@ static void draw(void) {
         for (int i = h->nmoments > ROWS - g_rows ? h->nmoments - (ROWS - g_rows) : 0; i < h->nmoments; i++) { moment_text(h, &h->moment[i], t, sizeof t); line(t); }
         break;
     }
+    case AT_WALLET: {
+        const struct household *h = family_of(g_kin_of); enum paper p[NPAPERS]; char t[256]; if (!h) { title("cat", "nobody"); row(NOTHING, "Nothing here", " "); return; }
+        int n = wallet(h, p); g_thing %= n; title("open wallet/", h->name);
+        if (p[g_thing] == P_LICENCE) { time_t w = (time_t)h->taken; struct tm *y = localtime(&w); snprintf(a, sizeof a, "%d", (y ? y->tm_year + 1900 : 2026) - h->age); picture(P_LICENCE, h->name, a); } else picture(p[g_thing], " ", " ");
+        paper_text(h, p[g_thing], t, sizeof t); tall(t); snprintf(a, sizeof a, "%d of %d", g_thing + 1, n); row(NEXT, "The next thing", a);
+        break;
+    }
+    case AT_LIFE:
+        title("make", "them_real");
+        for (int i = 0; i < NLIVES; i++) row(TRY + i, LIFE[i], g_living && g_tried == i ? "Trying..." : g_can[i] == 1 ? "On" : g_can[i] == 2 ? "Off" : g_can[i] == 3 ? "Didn't work" : "Try it");
+        if (g_tried >= 0 && !g_living) { row(YES, g_tried == L_VOICE ? "Yes, I heard it" : "Yes, I saw it", "Keep it on"); row(NO, "No, nothing", "Leave it off"); }
+        tall("Stand next to them. Nothing goes on until you've seen it yourself.");
+        break;
     case AT_HOW:
         title("cat readme.txt", NULL);
         row(NOTHING, "1. Knock out, or hold up", "With a gun"); row(NOTHING, "2. Put them in a trunk", " "); row(NOTHING, "3. Call the family, or sell them", "On their page");
@@ -324,8 +348,9 @@ static void police_tick(double now) {
 }
 
 // ---- the person ----
-static void forget(void) { memset(&g_v, 0, sizeof g_v); g_foe_ok = 0; g_a_on = 0; if (g_at == AT_VICTIM || g_at == AT_FAMILY || g_at == AT_AUCTION || g_at == AT_SCENE || g_at == AT_HOME) redraw(); }
+static void forget(void) { memset(&g_v, 0, sizeof g_v); g_foe_ok = 0; g_a_on = 0; if (g_at == AT_VICTIM || g_at == AT_FAMILY || g_at == AT_AUCTION || g_at == AT_SCENE || g_at == AT_HOME || g_at == AT_LIFE) redraw(); }
 static void no_deal(void) { if (g_d.kind == J_FAMILY || g_d.kind == J_PERSON) memset(&g_d, 0, sizeof g_d); }
+static void quiet(void) { g_said = 0; g_words = g_sweaty = g_due = 0; g_last[0] = 0; g_talk = g_eyes = 0; }
 static void person(uint32_t h, int male) {               // everything about them follows from this one number
     memset(&g_v, 0, sizeof g_v); g_v.seed = h; g_v.male = male;
     snprintf(g_v.name, sizeof g_v.name, "%s %s", (male ? MEN : WOMEN)[h % 12], LAST[(h >> 8) % 12]);
@@ -333,7 +358,7 @@ static void person(uint32_t h, int male) {               // everything about the
 }
 static void taken(struct who w, int male) {
     uint32_t h = (uint32_t)(w.a ^ w.a >> 32 ^ w.b * 31 ^ w.b >> 32) * 2654435761u + (uint32_t)++g_seen * 40503u;
-    person(h ? h : 1, male); g_v.who = w; g_foe_ok = 0; g_a_on = 0; g_since = phone_now();
+    person(h ? h : 1, male); quiet(); g_v.who = w; g_foe_ok = 0; g_a_on = 0; g_since = phone_now();
     household_make(&g_h, g_v.seed, g_v.name, g_v.is.age, male, (int)g_v.deal.kind, family_needs(g_v.seed, g_v.is.age), -1); remember(&g_h, M_TAKEN, 0, (long)time(NULL)); g_v.kin = tie_word(&g_h, 0);
 }
 static void got(struct who w, int male, int dead) {
@@ -445,6 +470,36 @@ static void force_done(void *r, int st, void *a) {
     else if (them) { g_v.x = f->x; g_v.y = f->y; g_v.at = f->op == F_PUSH ? TRUNK : LOOSE; g_v.inside = f->op == F_PUSH; if (f->op == F_PUSH) { g_car.a = f->car[0]; g_car.b = f->car[1]; } g_v.was_in = 1; g_v.sure = 0; news(f->op == F_PUSH ? "They're in your car" : "Out. On the ground"); }
     redraw();
 }
+// ---- someone, not something: they talk to you while you're there, about who's waiting for them. After a while they stop ----
+static void life_done(void *r, int st, void *a) {
+    (void)r; (void)a; g_living = 0; if (!g_life.trying) return;
+    int i = (int)g_life.op; g_life.trying = 0;
+    if (st != PHONE_JOB_DONE || !g_life.ok) { g_can[i] = 3; g_tried = -1; phone_pref_set_int(LIFE_KEY[i], 3); news(i == L_VOICE ? "They stay silent. It stays off" : "Nothing happened. It stays off"); }
+    else { g_mode[i] = g_life.way; news(g_life.ok > 0 ? "The game says it worked. Did it?" : "The game can't tell. Did you see it?"); }
+    if (g_at == AT_LIFE) redraw();
+}
+static void life(enum life op, int trying) {
+    if (g_living) return;
+    g_life = (struct life_job){.op = op, .who = g_v.who, .way = g_mode[op], .trying = trying}; g_living = phone_job(life_run, &g_life, life_done) > 0;
+}
+static int beside(void) {                                // close enough to hear them
+    if (!g_v.at || g_v.dead || g_v.found || !(g_v.tied || g_v.scared) || g_d.placed) return 0;
+    if (g_v.at == TRUNK) return g_v.inside != 0;
+    return g_v.at == LOOSE && g_known && (g_v.x != 0 || g_v.y != 0) && hypotf(g_v.x - g_me.at.x, g_v.y - g_me.at.y) < 9;
+}
+static void talk_tick(double now) {
+    if (!beside() || (g_at == AT_LIFE && phone_shown() == 1)) { if (g_talk < now + 4) g_talk = now + 4; return; }       // (nothing by itself while things are tried out)
+    if (g_due && g_v.at == LOOSE && !g_living && !g_forcing) { int i = g_due & 1 << L_VOICE ? L_VOICE : L_SWEAT; g_due &= ~(1 << i); life((enum life)i, 0); return; }
+    if (g_v.at == LOOSE && g_can[L_LOOK] == 1 && !g_living && !g_forcing && now >= g_eyes) { g_eyes = now + 9; life(L_LOOK, 0); return; }
+    if (now < g_talk) return;
+    uint32_t rnd = (g_v.seed ^ (uint32_t)(g_words + 1) * 40503u) * 2654435761u; char t[96], b[128]; uint32_t said = g_said;
+    g_talk = now + 24 + rnd % 22;
+    if (!words_next(&g_h, g_words, &said, g_v.rough, g_v.bagged, rnd, t, sizeof t)) { if (g_words < ENOUGH) g_words = ENOUGH; if (*g_last && strcmp(g_last, "They've stopped talking.")) { snprintf(g_last, sizeof g_last, "They've stopped talking."); if (g_at == AT_VICTIM) redraw(); } return; }
+    snprintf(b, sizeof b, "%.*s: %s", (int)strcspn(g_v.name, " "), g_v.name, t);
+    int st = phone_help_text(b); if (st == PHONE_TOAST_LIMITED || st == PHONE_TOAST_BUSY) { g_talk = now + 3; return; }
+    g_said = said; g_words++; snprintf(g_last, sizeof g_last, "\"%s\"", t); if (g_at == AT_VICTIM) redraw();
+    if (g_v.at == LOOSE) { if (g_can[L_VOICE] == 1 && g_words < 4) g_due |= 1 << L_VOICE; if (g_can[L_SWEAT] == 1 && !g_sweaty) { g_sweaty = 1; g_due |= 1 << L_SWEAT; } }
+}
 static enum force_op g_later; static int g_queued;            // pressed while it was only looking
 static void force(enum force_op op) {
     if (g_forcing && g_quiet && op != F_HOLD && op != F_SIT && op != F_SCARE) { g_later = op; g_queued = 1; return; }
@@ -545,6 +600,10 @@ static void press(int r) {
         if (g_sure != w) { g_sure = w; redraw(); return; }
         g_sure = 0; q->tipped = 1; note(q->seed, M_TIP, 0); sales_save(); trace(&g_me.at, 2); status("You told them where to look. Now get away"); redraw(); return;
     }
+    case GO_WALLET: g_kin_of = g_at == AT_STORY ? g_sale[g_one].seed : g_v.seed; g_thing = 0; status("Somebody's whole life, in a pocket"); enter(AT_WALLET); return;
+    case NEXT: g_thing++; redraw(); return;
+    case GO_LIFE: g_tried = -1; status("Try them one by one"); enter(AT_LIFE); return;
+    case YES: case NO: { int i = g_tried; if (i < 0 || g_living) return; g_tried = -1; g_can[i] = w == YES ? 1 : 2; phone_pref_set_int(LIFE_KEY[i], g_can[i]); if (i == L_LOOK) phone_pref_set_int("life_look_way", g_mode[i]); if (i == L_VOICE) phone_pref_set_int("life_voice_way", g_mode[i]); status(w == YES ? "It stays on" : i == L_LOOK ? "Off. Try again: there's another way" : "It stays off"); if (w == NO && i == L_LOOK) g_mode[i] = (g_mode[i] + 1) % 4; redraw(); return; }
     case GO_KIN: g_kin_of = g_at == AT_STORY ? g_sale[g_one].seed : g_v.seed; status("These people have names too"); enter(AT_KIN); return;
     case GO_HOW: enter(AT_HOW); return;
     case GO_CHECK: status("The last things tried are at the top"); enter(AT_CHECK); return;
@@ -589,7 +648,13 @@ static void press(int r) {
     }
     if (w >= SOLD && w < SOLD + g_nsales && g_at == AT_SOLD) { g_one = w - SOLD; g_sale[g_one].seen = g_sale[g_one].told; sales_save(); status(g_sale[g_one].home == B_DEAD ? "They won't be coming home" : g_sale[g_one].home ? "They came home. Sort of" : "This is what you sold"); enter(AT_STORY); return; }
     if (!g_v.at) return;
-    if (g_v.answer && (w >= ASK || w == OFFER || w == TALK || w == THREATEN || w == PHOTO)) return;
+    if (w >= TRY && w < TRY + NLIVES && g_at == AT_LIFE) {
+        int i = w - TRY; if (g_living) { status("One moment, still busy..."); return; }
+        if (g_can[i] == 1) { g_can[i] = 2; phone_pref_set_int(LIFE_KEY[i], 2); status("Off"); redraw(); return; }
+        if (g_v.at != LOOSE || !g_v.tied || g_v.dead) { status("Tie them up on the ground first"); return; }
+        g_tried = i; status(i == L_VOICE ? "Listen. It takes a moment..." : "Watch them..."); life((enum life)i, 1); redraw(); return;
+    }
+    if (g_v.answer && ((w >= ASK && w < ASK + NPRICES) || w == OFFER || w == TALK || w == THREATEN || w == PHOTO)) return;
     if (w >= ASK && w < ASK + NPRICES && g_at == AT_FAMILY) { deal_ask(d, PRICE[w - ASK]); wait_for_them(M_ASKED, d->asked); return; }
     switch (w) {
     case GO_FAMILY: if (!free_hands()) return; if (!yours()) { status("Tie them up, or get them in a trunk"); return; } status(*d->line ? d->line : "What is this one worth to them?"); enter(AT_FAMILY); return;
@@ -620,6 +685,7 @@ static void case_text(char *o, size_t n) {
     struct deal *d = &g_v.deal; size_t k = 0; o[0] = 0;
     if (g_v.at) k += (size_t)snprintf(o, n, "X\tcase\t%d\t%llu\t%llu\t%u\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n", phone_game_pid(), (unsigned long long)g_v.who.a, (unsigned long long)g_v.who.b, g_v.seed, (int)g_v.at, g_v.male, g_v.rough, g_v.sure, g_v.found, g_v.dead, g_v.inside != 0, g_v.tied, g_v.scared, g_v.bagged, g_v.posed, g_v.pose, g_v.bloody,
         (int)d->state, d->worth, d->asked, d->offer, d->patience, d->stalls, d->talked, d->threatened, d->seen, d->trap);
+    if (g_v.at && g_words) k += (size_t)snprintf(o + k, n - k, "X\ttalk\t%d\t%u\t%d\n", g_words, g_said, g_sweaty);
     if (g_d.kind) snprintf(o + k, n - k, "X\tjob\t%d\t%u\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%s\n", phone_game_pid(), g_d.seed, (int)g_d.kind, g_d.spot, g_d.sum, g_d.scam, g_d.placed, g_d.money != 0, g_d.to, g_d.name);
 }
 static void case_back(void) {                            // from before the app started
@@ -634,7 +700,7 @@ static void case_back(void) {                            // from before the app 
         &state, &d.worth, &d.asked, &d.offer, &d.patience, &d.stalls, &d.talked, &d.threatened, &d.seen, &d.trap) != 27 || !seed || at < HELD || at > LOOSE || pose < 0 || pose >= NPOSES || state < D_NEW || state > D_OFF || d.stalls < 0 || d.seen < 0) { if (!g_d.money) memset(&g_d, 0, sizeof g_d); goto out; }
     person(seed, male != 0); d.kind = g_v.deal.kind; d.rng = g_v.deal.rng + (uint32_t)g_was_h.nmoments; if (!d.rng) d.rng = 1; d.state = (enum deal_state)state; d.line = ""; g_v.deal = d;
     g_v.who = (struct who){a, b}; g_v.at = (enum where)at; g_v.rough = rough; g_v.sure = sure; g_v.found = found; g_v.dead = dead; g_v.inside = inside; g_v.tied = tied; g_v.scared = scared; g_v.bagged = bagged; g_v.posed = posed; g_v.pose = pose; g_v.bloody = bloody; g_v.was_in = 1;
-    g_h = g_was_h; g_since = phone_now();
+    g_h = g_was_h; g_since = phone_now(); quiet(); { const char *t = strstr(g_was_case, "X\ttalk\t"); if (t && (sscanf(t, "X\ttalk\t%d\t%u\t%d", &g_words, &g_said, &g_sweaty) != 3 || g_words < 0)) quiet(); }
     if (g_h.seed != seed) { household_make(&g_h, seed, g_v.name, g_v.is.age, g_v.male, (int)d.kind, family_needs(seed, g_v.is.age), -1); remember(&g_h, M_TAKEN, 0, (long)time(NULL)); }
     g_v.kin = tie_word(&g_h, 0); if (d.state == D_WAITING) g_v.answer = phone_now() + deal_wait(&g_v.deal);
     if (pid == phone_game_pid()) { snprintf(text, sizeof text, "You still have %s", g_v.name); news(text); }
@@ -659,19 +725,19 @@ static void homes_tick(double now) {
     if (memory_save(phone_dir(), g_home, g_nhomes, g_v.at ? &g_h : NULL, b)) { g_dirty = 0; memcpy(g_case, b, sizeof g_case); } else g_kept = now + 10;
 }
 static void *look_run(void *a) { (void)a; watch_run(&g_watch); g_me.code = G_CANCELLED; struct place_job p = {0}; place_read(&p); if (p.code == G_OK) g_me = p; return NULL; }
-void app_init(void) { load(); sales_load(); homes_load(); g_high = phone_pref_int("bag_high", 0); g_turn = phone_pref_int("bag_turn", 0) & 3; status("Welcome back. You were never here"); go(AT_HOME); }
+void app_init(void) { load(); sales_load(); homes_load(); g_high = phone_pref_int("bag_high", 0); g_turn = phone_pref_int("bag_turn", 0) & 3; for (int i = 0; i < NLIVES; i++) g_can[i] = phone_pref_int(LIFE_KEY[i], 0) & 3; g_mode[L_LOOK] = phone_pref_int("life_look_way", 0) & 3; g_mode[L_VOICE] = phone_pref_int("life_voice_way", 0); status("Welcome back. You were never here"); go(AT_HOME); }
 void app_tick(double now) {
     if (g_settle && now >= g_settle) { g_settle = 0; phone_list_count(0, g_shown = g_rows); phone_list_focus(0, g_focus); }
     if (!g_busy && !g_watching && now >= g_look) {
         g_look = now + 2; g_watch.victim = g_v.at ? g_v.who : g_foe_ok ? g_foe : (struct who){0, 0}; g_watch.mine = g_v.at != NOBODY; g_watch.code = G_CANCELLED;
         g_watching = phone_job(look_run, NULL, watched) > 0;
     }
-    family_tick(now); auction_tick(now); police_tick(now); cash_tick(now); news_tick(now); force_tick(now); homes_tick(now);
+    family_tick(now); auction_tick(now); police_tick(now); cash_tick(now); news_tick(now); force_tick(now); homes_tick(now); talk_tick(now); picture_tick(now);
 }
 void app_event(int ev) {
     if (PHONE_EV_IS_ROW(ev)) press(PHONE_EV_ROW_OF(ev));
     else if (PHONE_EV_IS_ROW_FOCUS(ev)) { if (!g_settle) g_focus = PHONE_EV_ROW_OF(ev); }
-    else if (ev == PHONE_EV_PAGE(PAGE_HOME)) { if (g_at != AT_HOME) { if (phone_now() - g_opened < 0.6) phone_page(PAGE_SUB); else go((g_at == AT_FAMILY || g_at == AT_AUCTION || g_at == AT_SCENE) && g_v.at ? AT_VICTIM : g_at == AT_STORY ? AT_SOLD : g_at == AT_KIN ? g_v.at && g_kin_of == g_v.seed ? AT_VICTIM : sale_of(g_kin_of) : AT_HOME); } }
-    else if (ev == PHONE_EV_SHOWN) { if (g_at != AT_HOME) phone_page(PAGE_SUB); g_settle = phone_now() + SETTLE_S; }
-    else if (ev == PHONE_EV_GAME) { g_wallet = -1; if (g_v.at) { status("The game restarted. They're gone"); over(g_v.dead ? B_DEAD : B_FREE); } if (!g_d.money) no_deal(); g_t.on = g_known = g_storm = g_nnext = g_scare = g_come = g_bagging = 0; g_car = (struct who){0, 0}; memset(&g_c, 0, sizeof g_c); forget(); }
+    else if (ev == PHONE_EV_PAGE(PAGE_HOME)) { if (g_at != AT_HOME) { if (phone_now() - g_opened < 0.6) phone_page(PAGE_SUB); else go((g_at == AT_FAMILY || g_at == AT_AUCTION || g_at == AT_SCENE) && g_v.at ? AT_VICTIM : g_at == AT_STORY ? AT_SOLD : g_at == AT_LIFE && g_v.at ? AT_VICTIM : g_at == AT_KIN || g_at == AT_WALLET ? g_v.at && g_kin_of == g_v.seed ? AT_VICTIM : sale_of(g_kin_of) : AT_HOME); } }
+    else if (ev == PHONE_EV_SHOWN) { g_shows = -1; if (g_at != AT_HOME) phone_page(PAGE_SUB); g_settle = phone_now() + SETTLE_S; }
+    else if (ev == PHONE_EV_GAME) { g_wallet = g_shows = -1; if (g_v.at) { status("The game restarted. They're gone"); over(g_v.dead ? B_DEAD : B_FREE); } if (!g_d.money) no_deal(); g_t.on = g_known = g_storm = g_nnext = g_scare = g_come = g_bagging = 0; g_car = (struct who){0, 0}; memset(&g_c, 0, sizeof g_c); forget(); }
 }

@@ -8,6 +8,9 @@ A phone app for GTA VI on [FruitBasket](https://github.com/hadobedo/FruitBasket)
 - **The police only come when a family refuses.** They trace the call for 60 seconds and look around where you made it. Be 250 m away by then
 - **Sell at auction**: a listing with age, weight, height, eyes, blood, shape and job. Every bidder wants something else, and bids by how well it matches. A low rating often means high bids and no money
 - **Who is missing them**: everyone you take has a family of their own, with names, work, money or not, and something that was wrong before you came along. They remember what you did to them, and it shows. An hour is a day for them
+- **They talk to you** while you're near, in the game's own text box: about the stove, the dog, whoever is waiting. It's different for everyone, and it fits their family. After a while they stop
+- **Their wallet**: a licence, a receipt from this morning, a drawing folded in four. Pictures, not a list
+- **Make them real**: they look at you, make a sound, sweat. The app tries these on your console one by one, checks with the game what came of it, and asks you if you saw it. Nothing goes on until you say yes
 - **What became of them**: everyone you sell, send home, lose or let go is on a list. Word gets back in its own time: where they went, how it goes, who stayed behind, and how it ended, if it did. You can still tip off the police. It may help them, and it brings the police to you
 - **Drop points**: a sale or a ransom sends you somewhere. Leave them there and walk 60 m away; the money comes a little later
 - **Hold someone up**: put the phone away and aim a gun at someone within 15 m. They put their hands up, and the rest goes by itself: they go down on their knees, your character walks up to them and kneels to tie their hands, and a bag goes over their head
@@ -27,7 +30,7 @@ What it changes in the game: your waypoint, your wanted level after a trace, the
 
 ## Build
 
-`make test`, `make preview`, `make release` (`FB`: a FruitBasket checkout; `PS5_PAYLOAD_SDK` for the console). The game side is `watch.c` (who and where) and `money.c`; the families are `family.c`, the auctions `market.c`, the stories `aftermath.c`, who the families are `household.c`, what they remember `memory.c`, the scene `scene.c`, the rest with people `force.c`, the list of people around `people.c`. `car/` is Mechanic's car code; `tests/car_fake.c` stands in for it.
+`make test`, `make preview`, `make release` (`FB`: a FruitBasket checkout; `PS5_PAYLOAD_SDK` for the console). The game side is `watch.c` (who and where) and `money.c`; the families are `family.c`, the auctions `market.c`, the stories `aftermath.c`, who the families are `household.c`, what they remember `memory.c`, what they say and carry `words.c`, looking at you and the like `life.c`, the pictures `papers/` (lettering: Caveat and Kalam, OFL), the scene `scene.c`, the rest with people `force.c`, the list of people around `people.c`. `car/` is Mechanic's car code; `tests/car_fake.c` stands in for it.
 
 ## Credits
 
