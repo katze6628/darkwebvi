@@ -8,6 +8,7 @@ struct watch_job {
     enum game_code code; struct who victim;     // in: who to look at (or nobody)
     int mine;                                   // in: 1: only them. 0: whoever is in the player's hands comes first
     struct who hands, foe;                      // out: the person in the player's hands; the one they're fighting
+    struct who car;                             // out: the car they're in, or nobody's
     int there, dead, in_car, held, male;        // out: the victim. held: by the player. -1: the game didn't say
     int saw[NSAW];                              // out: every answer, for the Check page. -1: not asked, -2: not the code we know
 };

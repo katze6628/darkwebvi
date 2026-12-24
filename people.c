@@ -33,11 +33,28 @@ int people_near(struct someone *out, int most, float metres) {
     if (!live) step("People", "nobody on the list of %u", count);
     return n;
 }
+static struct { uint64_t ref[2], entity; uint32_t id; } g_met[32]; static unsigned g_nmet;       // who we made a reference to
+static int at(uint64_t entity, uint32_t id, float p[3]) {
+    uint8_t e[0xa0]; int16_t s[2]; uint32_t now;
+    if (rd(entity, e, sizeof e)) return 0;
+    memcpy(&now, e + 0x9c, 4); if (e[0x30] != 3 || now != id) return 0;
+    memcpy(p, e + 0x70, 12); memcpy(s, e + 0x7c, 4); p[0] += 32.0f * s[0]; p[1] += 32.0f * s[1]; return 1;
+}
+int people_where(const uint64_t ref[2], float p[3]) {
+    static struct someone all[40]; uint64_t r[2];
+    for (int i = 0; i < 32; i++) if (g_met[i].entity && g_met[i].ref[0] == ref[0] && g_met[i].ref[1] == ref[1] && at(g_met[i].entity, g_met[i].id, p)) return 1;
+    int n = people_near(all, 40, 40);                              // someone we got another way: look through who's around
+    for (int i = 0; i < n; i++) if (people_ref(&all[i], r) && r[0] == ref[0] && r[1] == ref[1]) { p[0] = all[i].x; p[1] = all[i].y; p[2] = all[i].z; return 1; }
+    return 0;
+}
 int people_ref(const struct someone *p, uint64_t ref[2]) {
     uint64_t cave, a[3] = {F_MAKE_REF, p->entity, p->id}, r[3] = {0}; uint8_t b[4]; enum game_code c = cave_at(&cave);
     if (c != G_OK) { step("Our code", "isn't in (%d)", c); return 0; }
     if (rd(F_MAKE_REF, b, 4) || !b[0] || b[0] == 0xcc) { step("Reference", "other code"); return 0; }
     int st = phone_native(cave, a, 3, r, PHONE_NATIVE_WAIT(5) | PHONE_NATIVE_ANY_TIME);
     if (st || r[2] != 1 || (!r[0] && !r[1])) { step("Reference", "didn't get one (%d, %d)", st, (int)r[2]); return 0; }
-    ref[0] = r[0]; ref[1] = r[1]; return 1;
+    ref[0] = r[0]; ref[1] = r[1];
+    for (int i = 0; i < 32; i++) if (g_met[i].entity == p->entity && g_met[i].id == p->id) { g_met[i].ref[0] = r[0]; g_met[i].ref[1] = r[1]; return 1; }
+    unsigned k = g_nmet++ % 32; g_met[k].ref[0] = r[0]; g_met[k].ref[1] = r[1]; g_met[k].entity = p->entity; g_met[k].id = p->id;
+    return 1;
 }

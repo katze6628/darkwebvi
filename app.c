@@ -36,14 +36,14 @@ static const char *const LAST[] = {"Mercer", "Pruitt", "Delgado", "Boone", "Vanc
 static const char *const KIN[] = {"brother", "sister", "mother", "father", "boss", "cousin"};
 
 enum where { NOBODY, HELD, TRUNK, LOOSE };
-static struct { struct who who; enum where at; float x, y; int sure, misses, was_in, dead, tied, scared, bagged, posed, pose, bloody; double loose, answer; char name[40]; const char *kin; uint32_t seed; struct person is; struct deal deal; } g_v;     // the one you have. sure: the player says they're in the trunk
+static struct { struct who who; enum where at; float x, y; int sure, misses, was_in, dead, inside, tied, scared, bagged, posed, pose, bloody; double loose, answer; char name[40]; const char *kin; uint32_t seed; struct person is; struct deal deal; } g_v;     // the one you have. sure: the player says they're in the trunk
 enum job { J_NONE, J_FAMILY, J_PERSON };
 static struct { enum job kind; struct place at; int spot, sum, scam, placed; double money; char name[40], to[24]; } g_d;      // what goes where, for how much
 static struct auction g_a; static int g_a_on; static double g_a_next, g_a_end;
 static struct { int on, stars; struct place at; double until; } g_t;                 // the police, tracing a call
 static struct { int set; struct place at; } g_hide;
 static struct scene_job g_scene; static int g_scening, g_storm, g_next[4], g_nnext;             // what the scene still has to do
-static struct force_job g_force; static int g_forcing, g_bagging, g_scare, g_quiet, g_come, g_high, g_turn; static double g_scare_at, g_scare_end, g_auto, g_hold;      // scare: waiting for a gun to be aimed. auto: until then, tie them up once you're close. come: the buyer is due once the phone is out
+static struct force_job g_force; static int g_forcing, g_bagging, g_scare, g_quiet, g_come, g_high, g_turn; static double g_scare_at, g_scare_end, g_hold; static struct who g_car;      // scare: waiting for a gun to be aimed. come: the buyer is due once the phone is out
 static struct { int on, sum, got, busy; double look; int64_t before; struct who who; struct courier_job job; } g_c;      // the courier: who you search for your money
 static struct who g_foe; static int g_foe_ok, g_foe_male;       // the last person they hit
 static struct watch_job g_watch; static struct place_job g_me; static int g_watching, g_known; static double g_look;
@@ -285,6 +285,7 @@ static void watched(void *r, int st, void *a) {
     (void)r; (void)a; g_watching = 0; double now = phone_now(); char b[96]; struct watch_job *w = &g_watch; enum where was = g_v.at; int put = g_d.placed;
     if (st != PHONE_JOB_DONE) return;
     if (g_me.code == G_OK) g_known = 1;
+    if (w->code == G_OK && !g_v.inside && (w->car.a || w->car.b)) g_car = w->car;
     if (w->code != G_OK) goto out;
     int about = g_v.at && w->victim.a == g_v.who.a && w->victim.b == g_v.who.b;       // (it can have changed while it looked)
     if (!g_v.at) {
@@ -302,8 +303,9 @@ static void watched(void *r, int st, void *a) {
             g_v.dead = 1; g_v.answer = 0; g_a_on = 0;
             no_deal(); snprintf(b, sizeof b, "%s is dead. Nobody pays for that", g_v.name); news(b); if (g_at == AT_FAMILY || g_at == AT_AUCTION) go(AT_VICTIM); else redraw();
         }
-        if (w->held == 1) { g_v.at = HELD; g_v.sure = 0; g_v.posed = 0; if (!g_forcing) g_d.placed = 0; }
+        if (w->held == 1) { g_v.inside = 0; g_v.at = HELD; g_v.sure = 0; g_v.posed = 0; if (!g_forcing) g_d.placed = 0; }
         else if (w->in_car == 1) { g_v.at = TRUNK; g_v.was_in = 1; g_v.sure = 0; g_v.posed = 0; if (!g_forcing) g_d.placed = 0; }
+        else if (g_v.inside && g_v.at == TRUNK) {}                 // (they got out: they're put back in)
         else if (!g_v.sure) g_v.at = LOOSE;
         if (g_v.at == TRUNK && was != TRUNK && !g_v.dead && !g_d.kind && g_v.deal.state == D_NEW) { snprintf(b, sizeof b, "%s is in the trunk. Sell them", g_v.name); news(b); }
         if (g_v.at != LOOSE) g_v.loose = 0;
@@ -341,10 +343,10 @@ static void force_done(void *r, int st, void *a) {
     int them = g_v.at && w.a == g_v.who.a && w.b == g_v.who.b;
     if (f->op == F_SCARE) {
         g_quiet = 0; if (!f->ok || !g_scare || g_v.at) return;
-        g_auto = phone_now() + 90; g_scare = 0; taken(w, f->male); g_v.at = LOOSE; g_v.scared = 1; snprintf(b, sizeof b, "%s gives up. Walk up to them", g_v.name); news(b); if (g_at == AT_HOME) { g_row_at[AT_VICTIM] = 0; if (phone_shown() == 1) go(AT_VICTIM); else redraw(); } return;
+        g_scare = 0; taken(w, f->male); g_v.at = LOOSE; g_v.scared = 1; snprintf(b, sizeof b, "%s gives up. Don't move...", g_v.name); news(b); force(F_TIE); if (g_at == AT_HOME) { g_row_at[AT_VICTIM] = 0; if (phone_shown() == 1) go(AT_VICTIM); else redraw(); } return;
     }
-    if (f->op == F_CLOSE) { g_quiet = 0; if (f->ok && them && g_auto) { g_auto = 0; news("Hold still..."); force(F_TIE); } return; }
     if (f->op == F_HOLD) { g_quiet = 0; if (them && f->x != 0) { g_v.x = f->x; g_v.y = f->y; } return; }
+    if (f->op == F_SIT) { g_quiet = 0; if (them && !f->ok && g_v.inside && ++g_v.inside > 6) { g_v.inside = 0; g_v.at = LOOSE; snprintf(b, sizeof b, "%s won't stay in the car", g_v.name); news(b); redraw(); } else if (them && f->ok && g_v.inside) g_v.inside = 1; return; }
     if (f->op == F_PICKUP) {
         if (!g_d.kind || g_d.money) return;
         if (f->ok) { g_d.money = phone_now() + PAY_S; news(g_d.kind == J_FAMILY ? "The family has them back. Wait for the money" : "The buyer drives off. Wait for the money"); forget(); }
@@ -357,27 +359,25 @@ static void force_done(void *r, int st, void *a) {
     }
     if (f->op == F_TIE) {
         if (!them) { if (g_v.at) return; taken(w, f->male); }
-        g_v.at = LOOSE; g_v.tied = 1; g_v.loose = 0; g_v.x = f->x; g_v.y = f->y; g_auto = 0;
+        g_v.at = LOOSE; g_v.tied = 1; g_v.loose = 0; g_v.x = f->x; g_v.y = f->y;
         if (!g_v.bagged) { g_bagging = 1; force(F_BAG); if (!g_forcing) g_bagging = 0; }      // and the bag right after
         if (g_at == AT_HOME && phone_shown() == 1) { enter(AT_VICTIM); return; }
     } else if (them && (f->op == F_BAG || f->op == F_UNBAG)) { g_v.bagged = f->op == F_BAG; snprintf(b, sizeof b, "%s is tied up, bag on", g_v.name); if (g_bagging) news(b); else status(g_v.bagged ? "Lights out. Not right? Shift it" : "They can see you again"); g_bagging = 0; }
-    else if (them) { g_v.x = f->x; g_v.y = f->y; g_v.at = f->op == F_PUSH ? TRUNK : LOOSE; g_v.was_in = 1; g_v.sure = 0; news(f->op == F_PUSH ? "They're in your car" : "Out. On the ground"); }
+    else if (them) { g_v.x = f->x; g_v.y = f->y; g_v.at = f->op == F_PUSH ? TRUNK : LOOSE; g_v.inside = f->op == F_PUSH; if (f->op == F_PUSH) { g_car.a = f->car[0]; g_car.b = f->car[1]; } g_v.was_in = 1; g_v.sure = 0; news(f->op == F_PUSH ? "They're in your car" : "Out. On the ground"); }
     redraw();
 }
 static enum force_op g_later; static int g_queued;            // pressed while it was only looking
 static void force(enum force_op op) {
-    if (g_forcing && g_quiet && op != F_HOLD && op != F_CLOSE && op != F_SCARE) { g_later = op; g_queued = 1; return; }
+    if (g_forcing && g_quiet && op != F_HOLD && op != F_SIT && op != F_SCARE) { g_later = op; g_queued = 1; return; }
     if (g_forcing) { status("One moment, still busy..."); return; }
-    memset(&g_force, 0, sizeof g_force); g_force.op = op; g_force.who[0] = g_v.who.a; g_force.who[1] = g_v.who.b; g_force.tied = g_v.tied || g_v.scared; g_force.x = g_v.x; g_force.y = g_v.y; g_force.high = g_high; g_force.turn = g_turn; g_force.family = g_d.kind == J_FAMILY;
+    memset(&g_force, 0, sizeof g_force); g_force.op = op; g_force.who[0] = g_v.who.a; g_force.who[1] = g_v.who.b; g_force.tied = g_v.tied || g_v.scared; g_force.x = g_v.x; g_force.y = g_v.y; g_force.car[0] = g_car.a; g_force.car[1] = g_car.b; g_force.high = g_high; g_force.turn = g_turn; g_force.family = g_d.kind == J_FAMILY;
     g_forcing = phone_job(force_run, &g_force, force_done) > 0;
 }
 static void force_tick(double now) {
     if (g_queued && !g_forcing) { g_queued = 0; g_quiet = 0; force(g_later); }
     if (g_scare && (g_v.at || now > g_scare_end)) { g_scare = 0; if (!g_v.at) news("Nobody was held up"); if (g_at == AT_HOME) redraw(); }
     if (g_scare && !g_forcing && now >= g_scare_at) { g_scare_at = now + 0.6; g_quiet = 1; force(F_SCARE); }
-    if (g_auto && (g_v.at != LOOSE || !g_v.scared || g_v.tied || g_v.dead)) g_auto = 0;
-    if (g_auto && now > g_auto) { g_auto = 0; news("You didn't walk up to them"); }
-    if (g_auto && !g_forcing && now >= g_scare_at) { g_scare_at = now + 0.6; g_quiet = 1; force(F_CLOSE); }
+    if (g_v.at == TRUNK && g_v.inside && !g_v.dead && !g_forcing && !g_d.placed && now >= g_hold) { g_hold = now + 1; g_quiet = 1; force(F_SIT); }      // they stay in the car
     if (g_v.at == LOOSE && g_v.tied && !g_v.dead && !g_v.posed && !g_forcing && !g_scening && now >= g_hold) { g_hold = now + 2.5; g_quiet = 1; force(F_HOLD); }      // they stay where you put them
     if (g_come && (!g_d.kind || !g_d.placed || g_d.money)) g_come = 0;
     if (g_come && (!g_forcing || g_quiet) && phone_shown() == 1) { g_come = 0; status("Here they come. Keep the phone out"); force(F_PICKUP); }
@@ -476,7 +476,7 @@ static void press(int r) {
         if (g_hide.set && g_sure != w) { g_sure = w; status("Setting your waypoint..."); show_way(&g_hide.at); redraw(); return; }
         g_sure = 0; g_hide.set = 1; g_hide.at = g_me.at; save(); status("This is your hideout now"); redraw(); return;
     case SCARE: if (g_v.at) return; g_scare = !g_scare; g_scare_end = phone_now() + 90; status(g_scare ? "Phone away, aim a gun at them. The rest follows" : "Never mind"); redraw(); return;
-    case TIE: if (g_forcing && !g_quiet) return; g_scare = 0; g_auto = 0; if (g_v.at && g_v.at != LOOSE) return; status("Hold still..."); force(F_TIE); redraw(); return;
+    case TIE: if (g_forcing && !g_quiet) return; g_scare = 0; if (g_v.at && g_v.at != LOOSE) return; status("Hold still..."); force(F_TIE); redraw(); return;
     case STORM: if (g_scening || g_nnext) return; scene_go(g_storm ? SC_CALM : SC_STORM); return;
     case CANCEL:
         if (!g_d.kind || g_d.money) return;
@@ -513,7 +513,7 @@ static void press(int r) {
         if (w == BAG_TURN) g_turn = (g_turn + 1) % 4; else g_high += w == BAG_UP ? 1 : -1;
         phone_pref_set_int("bag_high", g_high); phone_pref_set_int("bag_turn", g_turn); force(F_BAG); return;
     case PUSH: if ((g_forcing && !g_quiet) || g_v.at != LOOSE) return; status("Get in!"); force(F_PUSH); redraw(); return;
-    case GET_OUT: if ((g_forcing && !g_quiet) || g_v.at != TRUNK) return; status("Out!"); force(F_OUT); redraw(); return;
+    case GET_OUT: if ((g_forcing && !g_quiet) || g_v.at != TRUNK) return; status("Out!"); g_v.inside = 0; force(F_OUT); redraw(); return;
     case ALL: if (g_scening || g_nnext || g_v.at != LOOSE || g_v.dead) return; g_v.pose = 1; g_next[0] = SC_BLOOD; g_next[1] = SC_POSE; g_nnext = 2; status("Midnight..."); scene_go(SC_STORM); redraw(); return;
     case POSE: if (g_scening || g_nnext || g_v.at != LOOSE || g_v.dead) return; if (g_v.posed) g_v.pose = (g_v.pose + 1) % NPOSES; scene_go(SC_POSE); return;
     case BLOODY: if (g_scening || g_nnext || g_v.at != LOOSE) return; scene_go(SC_BLOOD); return;
@@ -535,5 +535,5 @@ void app_event(int ev) {
     else if (PHONE_EV_IS_ROW_FOCUS(ev)) { if (!g_settle) g_focus = PHONE_EV_ROW_OF(ev); }
     else if (ev == PHONE_EV_PAGE(PAGE_HOME)) { if (g_at != AT_HOME) { if (phone_now() - g_opened < 0.6) phone_page(PAGE_SUB); else go((g_at == AT_FAMILY || g_at == AT_AUCTION || g_at == AT_SCENE) && g_v.at ? AT_VICTIM : AT_HOME); } }
     else if (ev == PHONE_EV_SHOWN) { if (g_at != AT_HOME) phone_page(PAGE_SUB); g_settle = phone_now() + SETTLE_S; }
-    else if (ev == PHONE_EV_GAME) { g_wallet = -1; if (g_v.at) status("The game restarted. They're gone"); no_deal(); g_t.on = g_known = g_storm = g_nnext = g_scare = g_come = g_bagging = 0; g_auto = 0; memset(&g_c, 0, sizeof g_c); forget(); }
+    else if (ev == PHONE_EV_GAME) { g_wallet = -1; if (g_v.at) status("The game restarted. They're gone"); no_deal(); g_t.on = g_known = g_storm = g_nnext = g_scare = g_come = g_bagging = 0; g_car = (struct who){0, 0}; memset(&g_c, 0, sizeof g_c); forget(); }
 }

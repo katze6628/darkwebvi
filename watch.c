@@ -10,6 +10,7 @@
 #define N_DEAD     0x6f5b5b0ull
 #define N_IN_CAR   0x6f70550ull    // attached to any vehicle
 #define N_SEATED   0x6eecea0ull    // (ped, 0, 0, 0): in a car, in a seat
+#define N_MY_CAR   0x6eeeb50ull    // (ped, 0) -> the car they're in
 #define N_IS_PED   0x6f5b4f0ull
 #define N_HUMAN    0x70343c0ull
 #define N_MALE     0x7033d40ull
@@ -28,7 +29,7 @@ static int yes(uint64_t fn, struct who w) { uint64_t a[2] = {w.a, w.b}, r[3] = {
 static int person(struct who w) { return !none(w) && yes(N_EXISTS, w) == 1 && yes(N_IS_PED, w) == 1 && yes(N_HUMAN, w) == 1; }
 void *watch_run(void *arg) {
     static const uint64_t MUST[] = {N_EXISTS, N_DEAD, N_IS_PED, N_HUMAN}; struct watch_job *j = arg; uint64_t id = phone_sym("PLAYER_PED_ID"), r[3] = {0};
-    j->hands = j->foe = (struct who){0, 0}; j->there = j->dead = j->in_car = j->held = j->male = -1; g_st = 0;
+    j->hands = j->foe = j->car = (struct who){0, 0}; j->there = j->dead = j->in_car = j->held = j->male = -1; g_st = 0;
     for (int i = 0; i < NSAW; i++) j->saw[i] = -1;
     if (!phone_game_pid() || phone_game_supported() < 0 || !phone_syms_ready()) { j->code = G_NOT_READY; return NULL; }
     if (!phone_game_supported() || !id) { j->code = G_WRONG_GAME; return NULL; }
@@ -36,6 +37,7 @@ void *watch_run(void *arg) {
     if ((g_st = phone_native(id, NULL, 0, r, HOW))) goto out;
     struct who me = {r[0], r[1]}, w;
     if (none(me)) { j->code = G_NOT_READY; return NULL; }
+    if (known(N_MY_CAR)) { uint64_t c[3] = {me.a, me.b, 0}, q[3] = {0}; if (!(g_st = phone_native(N_MY_CAR, c, 3, q, HOW))) j->car = (struct who){q[0], q[1]}; }
     if (!known(N_CARRIES)) j->saw[SAW_CARRY] = -2;
     else { w = handle(N_CARRIES, me); j->saw[SAW_CARRY] = !none(w); if (!same(w, me) && person(w)) { j->hands = w; j->saw[SAW_CARRY] = 2; } }
     if (!known(N_FIGHTS)) j->saw[SAW_FIGHT] = -2;

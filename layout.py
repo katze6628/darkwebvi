@@ -5,7 +5,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(os.environ.get('FB') or os.path.join(HERE, '../FruitBasket'), 'sdk/layout')]
 from phonekit import App, look, ui
 from phonekit.ui import LP, bind_text, label, list_view, stack
-app = App(name='Dark Market', slug='ransom', glyph='APP_ICON_MAP_SMALL', icon='icon.png', game='01.002.001', version='0.5.1',
+app = App(name='Dark Market', slug='ransom', glyph='APP_ICON_MAP_SMALL', icon='icon.png', game='01.002.001', version='0.5.2',
           author=os.environ.get('APP_AUTHOR', ''), description='Someone in your trunk? Call their family, or put them up for auction', **look.app_args())
 GREEN = 'COLOR_VALUE_POSITIVE'         # everything in the green of an old terminal
 look.INK = GREEN

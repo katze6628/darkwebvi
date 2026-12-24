@@ -8,8 +8,8 @@ A phone app for GTA VI on [FruitBasket](https://github.com/hadobedo/FruitBasket)
 - **The police only come when a family refuses.** They trace the call for 60 seconds and look around where you made it. Be 250 m away by then
 - **Sell at auction**: a listing with age, weight, height, eyes, blood, shape and job. Every bidder wants something else, and bids by how well it matches. A low rating often means high bids and no money
 - **Drop points**: a sale or a ransom sends you somewhere. Leave them there and walk 60 m away; the money comes a little later
-- **Hold someone up**: put the phone away and aim a gun at someone within 15 m. They put their hands up. Walk up to them, and the rest goes by itself: they're tied up, and a bag goes over their head
-- **Tie up who's next to me** does the same without a gun: your character arrests them the way an officer does. They're held in place after. **Force them into my car** makes them get in
+- **Hold someone up**: put the phone away and aim a gun at someone within 15 m. They put their hands up, and the rest goes by itself: your character walks up to them and ties them up, and a bag goes over their head
+- **Tie up who's next to me** does the same without a gun: your character arrests them the way an officer does. They're held in place after. **Force them into my car** makes them get in the car you're in, or were in last. If they get out, they're put back
 - **The bag** is a bin bag or a bucket that's lying around within 40 m; none there, no bag. Shift and turn it on the scene page until it fits; that's remembered
 - **Set the scene**: midnight, thunder, blood on the floor, and a pose for the photo. A photo makes a family pay more and bidders bid higher
 - **They come and get them**: at the drop point a van turns up with someone from the street at the wheel, they get in, and it drives off. They come once this app is open. If nobody comes, walk 60 m away
