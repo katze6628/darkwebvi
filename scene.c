@@ -18,8 +18,8 @@
 #define THUNDER   0xb677829fu
 #define CLEAR     0x36a83d84u
 #define HOW (PHONE_NATIVE_WAIT(5) | PHONE_NATIVE_ANY_TIME)
-const char *const POSES[NPOSES] = {"Hands up", "Begging", "Broken", "Terrified", "On the floor", "Passed out"};
-static const uint32_t POSE[NPOSES] = {0, 0x007211b5, 0xa7f95286, 0x75fe6929, 0x6f797360, 0x25aba0af};
+const char *const POSES[NPOSES] = {"Hands up", "Begging", "Broken", "Terrified", "On the floor", "Passed out", "Beaten up"};
+static const uint32_t POSE[NPOSES] = {0, 0x007211b5, 0xa7f95286, 0x75fe6929, 0x6f797360, 0x25aba0af, 0x6e779613};
 static int g_st;
 static int known(uint64_t fn) { uint8_t b[4]; return phone_game_read(fn, b, 4) == PHONE_GAME_OK && !memcmp(b, "\x55\x48\x89\xe5", 4); }
 static void call(uint64_t fn, const uint64_t *a, int n, uint64_t r[3]) { uint64_t none[3]; if (!g_st && (g_st = phone_native(fn, a, n, r ? r : none, HOW))) step("Scene", "%#llx didn't answer (%d)", (unsigned long long)fn, g_st); }

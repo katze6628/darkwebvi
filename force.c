@@ -34,7 +34,8 @@
 #define N_KEEP     0x703b950ull    // (ped, yes): they keep at what they were told
 #define N_STILL    0x7122410ull    // (ped, ms)
 #define N_FREEZE   0x6f641e0ull    // (thing, yes)
-#define N_ARREST   0x711de10ull    // (who, whom)
+#define KNEES      0x0eac458du     // down on the knees
+#define AT_WORK    0x173f7aa1u     // kneeling, both hands busy
 #define N_BINDABLE 0x70435d0ull    // (ped, yes, 0)
 #define N_CUFF     0x7119af0ull    // (ped)
 #define N_CUFFED   0x711c520ull
@@ -57,7 +58,7 @@ static int g_st; static uint64_t g_me[2];
 static int known(uint64_t fn) { uint8_t b[4]; return phone_game_read(fn, b, 4) == PHONE_GAME_OK && !memcmp(b, "\x55\x48\x89\xe5", 4); }
 static const char *name_of(uint64_t fn) {
     static const struct { uint64_t fn; const char *name; } N[] = {{N_AIMS, "Aiming"}, {N_ARMED, "Armed"}, {N_HANDS, "Hands up"}, {N_OBJECT, "Find a bag"}, {N_BONE, "Their head"}, {N_ATTACH, "Bag on"}, {N_DETACH, "Bag off"}, {N_WHERE, "Where"}, {N_EXISTS, "There"}, {N_DEAD, "Dead"}, {N_HUMAN, "Human"},
-        {N_MALE, "Male"}, {N_SEATED, "Seated"}, {N_WAKE, "Wake up"}, {N_IGNORE, "Stay calm"}, {N_STOP, "Stop"}, {N_KEEP, "Keep at it"}, {N_OURS, "Take over"}, {N_GO_TO, "Walk to them"}, {N_FLAG, "Stay in the car"}, {N_FLEE, "Don't run"}, {N_STILL, "Stand still"}, {N_FREEZE, "Held in place"}, {N_ARREST, "Arrest"}, {N_BINDABLE, "Can be cuffed"}, {N_CUFF, "Cuff"}, {N_CUFFED, "Cuffed"}, {N_ENTER, "Get in"}, {N_SEAT, "Put in seat"}, {N_LEAVE, "Get out"}, {N_ENGINE, "Engine"}, {N_FREE, "Free seat"}, {N_WHO_SITS, "Who sits there"}, {N_SEATS, "Seats"}, {N_POSE, "Kneel"}, {N_WANDER, "Drive off"}, {N_VEHICLE_PED_IS_IN, "Your car"}};
+        {N_MALE, "Male"}, {N_SEATED, "Seated"}, {N_WAKE, "Wake up"}, {N_IGNORE, "Stay calm"}, {N_STOP, "Stop"}, {N_KEEP, "Keep at it"}, {N_OURS, "Take over"}, {N_GO_TO, "Walk to them"}, {N_FLAG, "Stay in the car"}, {N_FLEE, "Don't run"}, {N_STILL, "Stand still"}, {N_FREEZE, "Held in place"}, {N_BINDABLE, "Can be cuffed"}, {N_CUFF, "Cuff"}, {N_CUFFED, "Cuffed"}, {N_ENTER, "Get in"}, {N_SEAT, "Put in seat"}, {N_LEAVE, "Get out"}, {N_ENGINE, "Engine"}, {N_FREE, "Free seat"}, {N_WHO_SITS, "Who sits there"}, {N_SEATS, "Seats"}, {N_POSE, "Kneel"}, {N_WANDER, "Drive off"}, {N_VEHICLE_PED_IS_IN, "Your car"}};
     for (unsigned i = 0; i < sizeof N / sizeof *N; i++) if (N[i].fn == fn) return N[i].name;
     return "?";
 }
@@ -85,8 +86,8 @@ static void ours(const uint64_t w[2]) {                 // no passer-by any more
 }
 static void on_foot(const uint64_t w[2]) { uint64_t a[3] = {w[0], w[1], 0}; nat(N_FREEZE, a, 3, NULL); nat(N_KEEP, a, 3, NULL); nat(N_WAKE, a, 2, NULL); a[2] = 1; nat(N_IGNORE, a, 3, NULL); a[2] = 0; nat(N_STOP, a, 3, NULL); }
 static void stay(struct force_job *j) {                  // without something to do the game sends them off on a walk
-    uint64_t a[3] = {j->who[0], j->who[1], 1}, t[3] = {j->who[0], j->who[1], 0xffffffff}; float p[3];
-    ours(j->who); nat(N_IGNORE, a, 3, NULL); nat(N_STILL, t, 3, NULL); nat(N_KEEP, a, 3, NULL); nat(N_FREEZE, a, 3, NULL);
+    uint64_t a[3] = {j->who[0], j->who[1], 1}, k[8] = {j->who[0], j->who[1], KNEES, 0xffffffff, 0}, t[3] = {j->who[0], j->who[1], 0xffffffff}; float p[3];
+    ours(j->who); nat(N_IGNORE, a, 3, NULL); if (known(N_POSE)) nat(N_POSE, k, 8, NULL); else nat(N_STILL, t, 3, NULL); nat(N_KEEP, a, 3, NULL); nat(N_FREEZE, a, 3, NULL);
     if (people_where(j->who, p)) { j->x = p[0]; j->y = p[1]; }
 }
 static void seated(const uint64_t w[2]) { uint64_t a[3] = {w[0], w[1], 1}; ours(w); nat(N_IGNORE, a, 3, NULL); nat(N_KEEP, a, 3, NULL); }
@@ -123,7 +124,7 @@ static int tie(struct force_job *j) {
         step("Closest", "%.1f m away", p[i].away);
     }
     if (yes(N_DEAD, j->who)) return say(j, "They're dead");
-    uint64_t a[4] = {g_me[0], g_me[1], j->who[0], j->who[1]}, b[4] = {j->who[0], j->who[1], 1, 0}, me[3] = {g_me[0], g_me[1], 0}; j->male = yes(N_MALE, j->who);
+    uint64_t down[8] = {j->who[0], j->who[1], KNEES, 0xffffffff, 1}, work[8] = {g_me[0], g_me[1], AT_WORK, 0xffffffff, 1}, b[4] = {j->who[0], j->who[1], 1, 0}, me[3] = {g_me[0], g_me[1], 0}; j->male = yes(N_MALE, j->who);
     if (!j->tied) { on_foot(j->who); ours(j->who); }                      // (held up: their hands stay up until you're there)
     float d = 0; int seen = away(j->who, &d); if (!seen) step("Tie them up", "can't see how far they are");
     if (seen && d > 2) {                                                  // your character walks up to them
@@ -131,7 +132,9 @@ static int tie(struct force_job *j) {
         for (int i = 0; i < 24 && !g_st && !phone_job_cancelled(); i++) { usleep(400000); if (away(j->who, &d) && d < 2) break; }
         step("Walked to them", "%.1f m away", d);
     }
-    nat(N_ARREST, a, 4, NULL); usleep(2800000);                           // the way an officer does it
+    uint64_t stop[3] = {j->who[0], j->who[1], 0};
+    nat(N_STOP, stop, 3, NULL); nat(N_POSE, down, 8, NULL); usleep(1300000);          // they go down on their knees,
+    nat(N_STOP, me, 3, NULL); nat(N_POSE, work, 8, NULL); usleep(4200000);            // and you kneel behind them, busy with their hands
     nat(N_BINDABLE, b, 4, NULL); nat(N_CUFF, b, 2, NULL); usleep(600000); nat(N_STOP, me, 3, NULL); stay(j);
     if (!g_st) step("Cuffed", yes(N_CUFFED, j->who) ? "yes" : "the game says no");
     return !g_st;

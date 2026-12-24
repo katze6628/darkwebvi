@@ -8,6 +8,6 @@ void deal_start(struct deal *d, uint32_t seed);
 void deal_ask(struct deal *d, int amount);      // -> waiting
 void deal_talk(struct deal *d);                 // let them hear the voice: once, it's worth more after
 void deal_threaten(struct deal *d);             // once: some give more, some call the police
-void deal_photo(struct deal *d);                // once: a photo of them. It works better than words
+void deal_photo(struct deal *d, int rough);                // once: a photo of them. It works better than words
 void deal_answer(struct deal *d);               // what they say to it: line, and the state after
 int deal_wait(struct deal *d);                  // how long they think about it, in seconds

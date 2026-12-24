@@ -7,10 +7,12 @@ A phone app for GTA VI on [FruitBasket](https://github.com/hadobedo/FruitBasket)
 - **Call the family**: name your price, let them hear the voice, or threaten them. Some pay, some haggle, some don't care, some lie
 - **The police only come when a family refuses.** They trace the call for 60 seconds and look around where you made it. Be 250 m away by then
 - **Sell at auction**: a listing with age, weight, height, eyes, blood, shape and job. Every bidder wants something else, and bids by how well it matches. A low rating often means high bids and no money
+- **What became of them**: everyone you sell or send home is on a list. Word gets back in its own time: where they went, how it goes, who stayed behind, and how it ended, if it did. You can still tip off the police. It may help them, and it brings the police to you
 - **Drop points**: a sale or a ransom sends you somewhere. Leave them there and walk 60 m away; the money comes a little later
-- **Hold someone up**: put the phone away and aim a gun at someone within 15 m. They put their hands up, and the rest goes by itself: your character walks up to them and ties them up, and a bag goes over their head
-- **Tie up who's next to me** does the same without a gun: your character arrests them the way an officer does. They're held in place after. **Force them into my car** makes them get in the car you're in, or were in last. They sit in the back, unless the car has no back seat. If they get out, they're put back
+- **Hold someone up**: put the phone away and aim a gun at someone within 15 m. They put their hands up, and the rest goes by itself: they go down on their knees, your character walks up to them and kneels to tie their hands, and a bag goes over their head
+- **Tie up who's next to me** does the same without a gun: they stay on their knees after. **Force them into my car** makes them get in the car you're in, or were in last. They sit in the back, unless the car has no back seat. If they get out, they're put back
 - **The bag** is a bin bag or a bucket that's lying around within 40 m; none there, no bag. Shift and turn it on the scene page until it fits; that's remembered
+- **Rough them up** happens off screen: you only see how they look after. It's for the photo
 - **Set the scene**: midnight, thunder, blood on the floor, and a pose for the photo. A photo makes a family pay more and bidders bid higher
 - **They come and get them**: at the drop point a van turns up with someone from the street at the wheel, they get in, and it drives off. They come once this app is open. If nobody comes, walk 60 m away
 - **Pick up your money**: it's in a bag at a place on your map: a bin bag or a bucket that's lying there already, or else the spot itself. Drive there and walk up to it; your character kneels, takes the bag, and the money is in your wallet. **Or straight to my wallet** skips the drive. The amount on screen can stay the old one until you buy something or load a save
@@ -24,7 +26,7 @@ What it changes in the game: your waypoint, your wanted level after a trace, the
 
 ## Build
 
-`make test`, `make preview`, `make release` (`FB`: a FruitBasket checkout; `PS5_PAYLOAD_SDK` for the console). The game side is `watch.c` (who and where) and `money.c`; the families are `family.c`, the auctions `market.c`, the scene `scene.c`, the rest with people `force.c`, the list of people around `people.c`. `car/` is Mechanic's car code; `tests/car_fake.c` stands in for it.
+`make test`, `make preview`, `make release` (`FB`: a FruitBasket checkout; `PS5_PAYLOAD_SDK` for the console). The game side is `watch.c` (who and where) and `money.c`; the families are `family.c`, the auctions `market.c`, the stories `aftermath.c`, the scene `scene.c`, the rest with people `force.c`, the list of people around `people.c`. `car/` is Mechanic's car code; `tests/car_fake.c` stands in for it.
 
 ## Credits
 

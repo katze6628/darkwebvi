@@ -14,14 +14,14 @@ int deal_wait(struct deal *d) { return 8 + (int)roll(d, 13); }
 void deal_ask(struct deal *d, int amount) { d->asked = amount; d->state = D_WAITING; }
 void deal_talk(struct deal *d) { d->talked = 1; d->asked = 0; d->state = D_WAITING; }
 void deal_threaten(struct deal *d) { d->threatened = 1; d->asked = -1; d->state = D_WAITING; }
-void deal_photo(struct deal *d) { d->seen = 1; d->asked = -2; d->state = D_WAITING; }
+void deal_photo(struct deal *d, int rough) { d->seen = rough ? 2 : 1; d->asked = -2; d->state = D_WAITING; }
 static void say(struct deal *d, enum deal_state s, const char *line) { d->state = s; d->line = line; }
 void deal_answer(struct deal *d) {
     if (d->state != D_WAITING) return;
     if (d->asked == -2) {
         d->asked = 0;
         if (d->kind == COLD) { say(d, D_TALKING, "Nice lighting. Still no"); return; }
-        d->worth = tidy(d->worth * 3 / 2); d->patience++; say(d, D_TALKING, "What have you done to them?! How much?"); return;
+        d->worth = tidy(d->seen == 2 ? d->worth * 2 : d->worth * 3 / 2); d->patience++; say(d, D_TALKING, "What have you done to them?! How much?"); return;
     }
     if (d->asked < 0) {                                 // they were threatened
         d->asked = 0;
