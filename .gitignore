@@ -4,3 +4,4 @@ __pycache__/
 *.log
 ransom.txt
 sold.txt
+families.txt*

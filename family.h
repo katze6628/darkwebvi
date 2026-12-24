@@ -3,6 +3,7 @@
 #include <stdint.h>
 enum family_kind { SCARED, CHEAP, POOR, COLD, SLY, NKINDS };
 enum deal_state { D_NEW, D_WAITING, D_TALKING, D_AGREED, D_OFF };      // waiting: for their answer. off: they won't talk any more
+#define DEAL_SEED(seed) ((seed) ^ 0x9e3779b9u)       // a person's seed -> their family's way of dealing
 struct deal { enum family_kind kind; enum deal_state state; int worth, asked, offer, patience, stalls, talked, threatened, seen, trap; uint32_t rng; const char *line; };
 void deal_start(struct deal *d, uint32_t seed);
 void deal_ask(struct deal *d, int amount);      // -> waiting

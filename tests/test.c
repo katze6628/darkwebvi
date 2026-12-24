@@ -13,6 +13,7 @@
 #include "../aftermath.h"
 #include "../family.h"
 #include "../market.h"
+#include "../memory.h"
 #include "../spots.h"
 typedef uint64_t u64;
 struct ctx { u64 *a, *r; int n; };
@@ -127,9 +128,25 @@ static void wait_s(int s) { while (s > 0) { desktop_advance(1000); assert(!deskt
 static void home(void) { for (int i = 0; i < 4 && row_of("How it") < 0; i++) back(); assert(row_of("How it") > 0); }
 static void open_(int i) { carry(i); stow(i); home(); assert(!strcmp(S->rows[0].subtitle, P[i].dead ? "Dead, in your trunk" : "In your trunk")); desktop_event(PHONE_EV_ROW(0)); settle(); assert(row_of("Where") == 0); }
 static void pockets(int64_t v) { *qty(0) = v; *qty(4) = v; }
-int main(void) {
+// a second life: this runs in a process of its own, with the files the first one left
+static int again(const char *how) {
+    desktop_start(); S = desktop_screen(); desktop_caps(PH_CAP_EXT | PH_CAP_ROWS | PH_CAP_SHOWN | PH_CAP_NATIVE); desktop_phone(1, 1, 1); settle(); assert(row_of("Nobody") == 0);
+    desktop_game_calls((struct desktop_game_calls){g_read, g_write, g_native}); memset(P, 0, sizeof P); at(-900, 300, 5); desktop_game(!strcmp(how, "same") ? 4 : 5, "01.002.001"); settle();
+    if (!strcmp(how, "same")) {
+        assert(row_of("Nobody") < 0 && !strcmp(S->rows[0].subtitle, "Tied up") && says("You still have")); desktop_event(PHONE_EV_ROW(0)); settle(); pick("Call the family"); assert(row_of("You asked") > 0); wait_s(21); assert(row_of("You asked") < 0); home(); desktop_event(PHONE_EV_ROW(0)); settle();
+        pick("Who is missing"); int asked_ = 0, called = 0; for (int i = 0; i < S->row_count; i++) { asked_ += !!strstr(S->rows[i].title, "You asked for $"); called += !!strstr(S->rows[i].title, "You called"); } assert(asked_ == 1 && called == 1 && S->row_count <= 32); back(); assert(row_of("Who is missing") > 0);
+    } else if (!strcmp(how, "other")) {
+        assert(row_of("Nobody") == 0 && says("got away")); pick("What became"); assert(!strcmp(S->rows[0].subtitle, "Came back")); desktop_event(PHONE_EV_ROW(0)); settle(); pick("Who they left"); { int k = 0; for (int i = 0; i < S->row_count; i++) k += !!strstr(S->rows[i].title, "the way back alone"); assert(k == 1); } back(); assert(row_of("Who they left") > 0);
+    } else if (!strcmp(how, "money")) { assert(row_of("Or straight") < 0); wait_s(20); assert(!strcmp(val("Or straight"), "$2,500")); }
+    else {                                                // sold.txt from 0.7.0
+        pick("What became"); assert(S->row_count == 2 && !strcmp(S->rows[0].subtitle, "Back home")); desktop_event(PHONE_EV_ROW(0)); settle(); pick("Who they left"); assert(strstr(S->rows[0].title, ", brother") && row_of("Day 1.  Ray didn't") > 0); wait_s(3); FILE *f = fopen("families.txt", "r"); assert(f); fclose(f);
+    }
+    printf("again, %s: ok\n", how); return 0;
+}
+static void copy(const char *a, const char *b) { char c[9000]; size_t n; FILE *f = fopen(a, "r"), *g = fopen(b, "w"); assert(f && g); while ((n = fread(c, 1, sizeof c, f))) fwrite(c, 1, n, g); fclose(f); fclose(g); }
+int main(int argc, char **argv) {
     // ---- the families alone: every one comes by, every talk ends, and nobody pays more than they have ----
-    setvbuf(stdout, NULL, _IONBF, 0);
+    setvbuf(stdout, NULL, _IONBF, 0); if (argc > 1) goto world;
     { int seen[NKINDS] = {0}, traps = 0, deals = 0, off = 0, cops = 0;
       for (uint32_t s = 1; s < 4000; s++) for (int first = 500; first <= 10000; first *= 2) {
         struct deal d; deal_start(&d, s * 2654435761u); seen[d.kind]++; int n = 0, worth = d.worth; assert(d.state == D_NEW && (d.kind == COLD) == !d.worth);
@@ -153,13 +170,40 @@ int main(void) {
       printf("auctions: $%ld each, $%d to $%d, %d%% scams, ages %d to %d\n", sum / n, lo, hi, scams * 100 / n, young, old); assert(hi < 20000); }
     // ---- the stories alone: they fit, nothing's left open, and every ending comes by ----
     { int ends[2] = {0}, tips[2] = {0}; size_t most = 0;
-      for (uint32_t s = 1; s < 6000; s++) { static const char *const WHO[] = {"SwampCult", "IslandHunts", "BloodCEO", "CallCenter9", "Their brother"}; struct sale q = {.seed = s * 2654435761u, .age = 30, .male = s & 1, .home = s % 5 == 4, .tipped = s % 3 == 0, .when = 1000}; strcpy(q.name, "Brenda Castillo"); strcpy(q.to, WHO[s % 5]);
+      for (uint32_t s = 1; s < 6000; s++) { static const char *const WHO[] = {"SwampCult", "IslandHunts", "BloodCEO", "CallCenter9", "Their brother"}; struct sale q = {.seed = s * 2654435761u, .age = 30, .male = s & 1, .home = s % 5 == 4 ? 1 + (int)(s / 5 % 3) : 0, .tipped = s % 3 == 0, .when = 1000}; strcpy(q.name, "Brenda Castillo"); strcpy(q.to, WHO[s % 5]);
         assert(stages_by(&q, 1000) == 0 && stages_by(&q, 1000 + 61) == 1 && stages_by(&q, 1000 + 30 * 60) == STAGES);
         for (int i = 0; i < STAGES; i++) { char b[256]; story(&q, i, b, sizeof b); size_t n = strlen(b); assert(n > 20 && n < 200 && !strchr(b, '$')); if (n > most) most = n; q.told = i + 1; assert(*fate_of(&q)); }
         if (!q.home) { if (q.tipped) tips[saved(&q)]++; else ends[saved(&q)]++; } }
       printf("stories: %zu at the longest; found alive %d of %d, after a tip %d of %d\n", most, ends[1], ends[0] + ends[1], tips[1], tips[0] + tips[1]); assert(ends[0] && ends[1] && tips[0] && tips[1] > tips[0]); }
+    // ---- the families alone: whole, everyone an adult, never two the same way, and money doesn't make them stronger ----
+    { static struct household h, g, all[3], back_[3], cur; int ties[NTIES] = {0}, cope[2][2] = {{0}}, kids = 0, looks[4096] = {0}, kinds = 0; char b[256], x[EXTRA];
+      for (uint32_t s = 1; s < 30000; s++) {
+        uint32_t seed = s * 2654435761u; struct deal d; deal_start(&d, DEAL_SEED(seed)); struct person p; person_make(&p, seed ^ 0x51ed270bu, s & 1); int need = family_needs(seed, p.age);
+        household_make(&h, seed, "Brenda Castillo", p.age, s & 1, d.kind, need, -1); household_make(&g, seed, "Brenda Castillo", p.age, s & 1, d.kind, need, -1); assert(!memcmp(&h, &g, sizeof h) && household_ok(&h) && h.nkin >= 2);
+        for (int i = 0; i < h.nkin; i++) { struct kin *k = &h.kin[i]; ties[k->tie]++; assert(k->age >= 21 && k->age < 100 && strcmp(k->name, "Brenda") && *tie_word(&h, i)); if (k->tie == T_MOTHER || k->tie == T_FATHER) assert(k->age - p.age >= 20); if (k->tie == T_CHILD) assert(p.age - k->age >= 22); for (int j = 0; j < i; j++) assert(strcmp(k->name, h.kin[j].name)); }
+        if (need & NEED_MOTHER) { int y = 0; for (int i = 0; i < h.nkin; i++) y |= h.kin[i].tie == T_MOTHER; assert(y); }
+        if (need & NEED_GIRL) assert(h.girl);
+        if (need & NEED_TWO) assert(h.girl && h.boy);
+        kids += h.girl || h.boy; assert((!h.girl && !h.boy) || p.age >= 28); assert((d.kind == COLD) == !!(need & NEED_COLD) && (d.kind != POOR || h.means <= 25));
+        for (int i = 0; i < ABOUT; i++) { household_about(&h, i, b, sizeof b); assert(strlen(b) > 20 && strlen(b) < 190 && !strchr(b, '$')); }
+        cope[h.means >= 50][h.resilience >= 50]++;
+        remember(&h, M_TAKEN, 0, 1000); static const uint8_t DO[] = {M_CALLED, M_ASKED, M_NO, M_HEARD, M_THREAT, M_HURT, M_HUNGUP, M_POLICE, M_SOLD}; for (unsigned i = 0; i < sizeof DO; i++) remember(&h, DO[i], 5000, 1000 + 1200 * (long)i);
+        assert(household_ok(&h) && h.outcome == O_SOLD && day_of(&h, h.ended) == 3); int fear = 0; unsigned look = 7; for (int i = 0; i < h.nkin; i++) { fear += h.kin[i].fear + h.kin[i].anger; for (const char *q = kin_now(&h, i); *q; q++) look = look * 31 + (unsigned char)*q; assert(strlen(kin_now(&h, i)) < 24); } assert(fear > 0); if (!looks[look % 4096]++) kinds++;
+        for (int i = 0; i < h.nmoments; i++) { moment_text(&h, &h.moment[i], b, sizeof b); assert(!strncmp(b, "Day ", 4) && strlen(b) < 56 && !strstr(b, "$N") && !strstr(b, "$A") && !strstr(b, "$m")); }
+        for (int i = 0; i < 200; i++) remember(&h, i & 1 ? M_ASKED : M_NO, 500, 20000 + i);
+        assert(h.nmoments == MOMENTS && h.moment[0].what == M_TAKEN && household_ok(&h)); { int hurt = 0, gone = 0; for (int i = 0; i < MOMENTS; i++) { hurt |= h.moment[i].what == M_HURT; gone |= h.moment[i].what == M_SOLD; } assert(hurt && gone); }
+        if (s < 4) all[s - 1] = h; }
+      for (int i = 0; i < NTIES; i++) assert(ties[i] > 500);
+      assert(kids > 1000 && kinds > 60); { int poor = cope[0][1] * 100 / (cope[0][0] + cope[0][1]), rich = cope[1][1] * 100 / (cope[1][0] + cope[1][1]); assert(abs(poor - rich) < 4); printf("households: %d ways they end up, %d%% of the poor and %d%% of the rich cope well\n", kinds, poor, rich); }
+      // written and read back the same; cut off anywhere, or nonsense in it: what's whole is kept and nothing breaks; a later version is put aside
+      remove("families.txt"); assert(memory_load(".", back_, 3, &cur, x) == 0 && !cur.seed); assert(memory_save(".", all, 2, &all[2], "X\tcase\t1\n") && memory_load(".", back_, 3, &cur, x) == 2 && !memcmp(all, back_, 2 * sizeof *all) && !memcmp(&cur, &all[2], sizeof cur) && !strcmp(x, "X\tcase\t1\n"));
+      static char raw[20000]; FILE *f = fopen("families.txt", "r"); size_t n = fread(raw, 1, sizeof raw, f); fclose(f); assert(n > 1000 && n < sizeof raw);
+      for (size_t cut = 0; cut < n; cut += 37) { f = fopen("families.txt", "w"); fwrite(raw, 1, cut, f); fclose(f); int k = memory_load(".", back_, 3, &cur, x); assert(k <= 2); for (int i = 0; i < k; i++) assert(household_ok(&back_[i])); }
+      srand(4); for (int i = 0; i < 1500; i++) { static char bad[20000]; memcpy(bad, raw, n); for (int k = 0; k < 6; k++) bad[10 + (size_t)rand() % (n - 10)] = (char)(rand() % 95 + 32); f = fopen("families.txt", "w"); fwrite(bad, 1, n, f); fclose(f); int k = memory_load(".", back_, 3, &cur, x); assert(k <= 3); for (int j = 0; j < k; j++) { assert(household_ok(&back_[j])); for (int m = 0; m < back_[j].nmoments; m++) moment_text(&back_[j], &back_[j].moment[m], b, sizeof b); } }
+      f = fopen("families.txt", "w"); fputs("families9\nH\n", f); fclose(f); assert(!memory_load(".", back_, 3, &cur, x) && !fopen("families.txt", "r")); f = fopen("families.txt.old", "r"); assert(f); fclose(f); remove("families.txt.old"); }
     remove("sold.txt");
     { FILE *f = fopen("ransom.txt", "w"); fputs("ransom1 1500 2 4000 9\n", f); fclose(f); }
+world:
     map((u64)PED, 0x1000); map((u64)CODE, 0x1000); map((u64)HEAP, 0x40000); function(0x1edff60, f_component); function(0x1eddb30, f_amount); function(0x707c1d0, n_id); function(0x71165a0, n_way); function(0x6fb9f60, n_stars);
     { static const struct { u64 at; void *fn; } N[] = {{0x6f5d2e0, n_where}, {0x6f6b500, n_ours}, {0x71219a0, n_goto}, {0x703ee80, n_flag}, {0x7049640, n_flee}, {0x703b950, n_keep}, {0x7122410, n_still}, {0x6f641e0, n_freeze}, {0x707db30, n_aims}, {0x7177360, n_armed}, {0x7019a60, n_object}, {0x6f69dd0, n_bone}, {0x6f63bb0, n_attach}, {0x6f5b310, n_detach}, {0xc962f0, f_ref}, {0x6eecea0, n_seated}, {0x705ed00, n_wake}, {0x7064320, n_calm}, {0x711db30, n_stop}, {0x70435d0, n_bind}, {0x7119af0, n_cuff}, {0x711c520, n_cuffed}, {0x6eecbe0, n_enter}, {0x6eed140, n_seat}, {0x712d810, n_leave}, {0x719abf0, n_engine}, {0x7133b20, n_wander}, {0x6eeeb50, n_mycar}, {0x7142870, n_pose}, {0x711cbf0, n_hands}, {0x6f4f920, n_blood}, {0x6f4f8d0, n_pool}, {0x6f144d0, n_clock}, {0x6fc52e0, n_weather}, {0x7197c60, n_free}, {0x719caf0, n_sits}, {0x71ab1d0, n_seats}};
       for (unsigned i = 0; i < sizeof N / sizeof *N; i++) function(N[i].at, N[i].fn); }
@@ -168,6 +212,7 @@ int main(void) {
     comp[3] = (u64)INV; ped_ptr = (u64)PED; PED[0x30] = 3; uint32_t h = 0x60005; memcpy(PED + 0x9c, &h, 4);
     { u64 a = (u64)HEAP + 0x3000, b = (u64)HEAP + 0x5ff0, c = (u64)ITEM(0); memcpy(INV + 0x40, &a, 8); memcpy((void *)(a + 0xff8 - 0x800), &b, 8); memcpy((void *)(b + 0x18), &c, 8); }
     item(0, 6250, 0x7c407083); item(1, 48300, 0x7c407083); item(2, 0, 0x7c407083); item(3, 900, 0x7c407083); item(4, 6250, 0x1234);
+    if (argc > 1) return again(argv[1]);
     desktop_start(); S = desktop_screen(); desktop_caps(PH_CAP_EXT | PH_CAP_ROWS | PH_CAP_SHOWN | PH_CAP_NATIVE); desktop_phone(1, 1, 1); settle();
     assert(row_of("Nobody") == 0 && !strcmp(val("Collect"), "$1,500") && !strcmp(val("Or straight"), "$1,500")); pick("My wallet"); assert(says("story mode"));      // from 0.1.0
     desktop_game_calls((struct desktop_game_calls){g_read, g_write, g_native}); desktop_game(3, "01.002.001"); settle(); at(-900, 300, 5); assert(row_of("Nobody") == 0 && asked);
@@ -248,7 +293,7 @@ int main(void) {
     home(); assert(strstr(val("What became"), "28")); later += 120; wait_s(7); later += 3600; wait_s(7); assert(strstr(val("What became"), "news of")); pick("What became"); assert(S->row_count == 28); { int i = 0; for (; i < 28 && !strncmp(S->rows[i].subtitle, "Back home", 9); i++) {} assert(i < 28 && strchr(S->rows[i].subtitle, '*')); desktop_event(PHONE_EV_ROW(i)); settle(); assert(S->row_count >= 6 && S->rows[2].icon == 1 && strlen(S->rows[2].title) > 20 && row_of("Tip off") < 0); back(); assert(!strchr(S->rows[i].subtitle, '*')); } home();
     // a new one: nothing known yet; a tip brings the police to you, and changes how it ends
     memset(P, 0, sizeof P); bag_near = 0; next_to = 43; driver = 0; at(-900, 300, 5); pick("Tie up"); wait_s(6); pick("Sell at"); pick("Put them up"); wait_s(30); pick("Sell to"); to_drop(); wait_s(3); walk(); wait_s(3); P[43].gone = 1; next_to = 0; home(); wait_s(17); pick("What became"); assert(!strcmp(S->rows[0].subtitle, "Sold")); desktop_event(PHONE_EV_ROW(0)); settle(); assert(!strncmp(S->rows[2].title, "No news yet", 11));
-    { int k = copped; pick("Tip off"); assert(row_of("Press again") > 0); pick("Press again"); assert(row_of("You tipped") > 0); wait_s(62); assert(copped == k + 1); } later += 3600; wait_s(7); assert(S->row_count == 6 && strstr(S->rows[5].title, "Your tip")); home(); if (row_of("Or straight") > 0) { pockets(6250); pick("Or straight"); pockets(6250); }
+    { int k = copped; pick("Tip off"); assert(row_of("Press again") > 0); pick("Press again"); assert(row_of("You tipped") > 0); wait_s(62); assert(copped == k + 1); } later += 3600; wait_s(7); assert(S->row_count == 7 && strstr(S->rows[5].title, "Your tip")); home(); if (row_of("Or straight") > 0) { pockets(6250); pick("Or straight"); pockets(6250); }
     // roughed up, for the photo
     next_to = 44; pick("Tie up"); wait_s(6); pick("Set the scene"); { int k = pools; pick("Rough them"); wait_s(3); assert(P[44].pose == 0x6e779613 && pools == k + 2 && !strcmp(val("Rough them"), "Done") && !strcmp(val("Pose"), "Beaten up")); } back(); pick("Call it off"); pick("Press again"); next_to = 0;
     // ---- gone, got away, and the game not saying it ----
@@ -259,5 +304,11 @@ int main(void) {
     pick("What the game"); back(); pick("How it"); home();
     desktop_game(4, "01.002.001"); settle(); assert(row_of("Nobody") == 0 && row_of("Police") < 0);
     { uint8_t *p = (uint8_t *)0x6f5b5b0; p[0] = 0x90; int k = asked; settle(); settle(); assert(asked == k); p[0] = 0x55; }      // code we don't know: nothing is called
+    // ---- halfway through when the app stops: the same game, another game, money that was on its way, and files from 0.7.0 ----
+    memset(P, 0, sizeof P); bag_near = 0; at(-900, 300, 5); home(); next_to = 45; pick("Tie up"); wait_s(6); next_to = 0; pick("Call the family"); pick("Ask $500"); wait_s(3); copy("families.txt", "families.k"); copy("sold.txt", "sold.k");
+    { char c[600]; snprintf(c, sizeof c, "%s same", argv[0]); assert(!system(c)); copy("families.k", "families.txt"); copy("sold.k", "sold.txt"); snprintf(c, sizeof c, "%s other", argv[0]); assert(!system(c));
+      FILE *f = fopen("families.txt", "w"); fputs("families1\nX\tjob\t4\t77\t2\t3\t2500\t0\t1\t1\tBloodCEO\tRay Boone\n", f); fclose(f); f = fopen("ransom.txt", "w"); fputs("ransom1 0 2 4000 9\n", f); fclose(f); snprintf(c, sizeof c, "%s money", argv[0]); assert(!system(c));
+      remove("families.txt"); f = fopen("sold.txt", "w"); fputs("sold1\t12345\t44\t1\t2500\t1\t4\t0\t4\t1700000000\tTheir brother\tRay Boone\nsold1\t99999\t33\t0\t2500\t0\t4\t0\t4\t1700000000\tBloodCEO\tDana Hobbs\n", f); fclose(f); snprintf(c, sizeof c, "%s old", argv[0]); assert(!system(c)); }
+    remove("families.txt"); remove("families.k"); remove("sold.k"); remove("sold.txt"); remove("ransom.txt");
     puts("ok"); return 0;
 }

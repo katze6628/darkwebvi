@@ -7,7 +7,8 @@ A phone app for GTA VI on [FruitBasket](https://github.com/hadobedo/FruitBasket)
 - **Call the family**: name your price, let them hear the voice, or threaten them. Some pay, some haggle, some don't care, some lie
 - **The police only come when a family refuses.** They trace the call for 60 seconds and look around where you made it. Be 250 m away by then
 - **Sell at auction**: a listing with age, weight, height, eyes, blood, shape and job. Every bidder wants something else, and bids by how well it matches. A low rating often means high bids and no money
-- **What became of them**: everyone you sell or send home is on a list. Word gets back in its own time: where they went, how it goes, who stayed behind, and how it ended, if it did. You can still tip off the police. It may help them, and it brings the police to you
+- **Who is missing them**: everyone you take has a family of their own, with names, work, money or not, and something that was wrong before you came along. They remember what you did to them, and it shows. An hour is a day for them
+- **What became of them**: everyone you sell, send home, lose or let go is on a list. Word gets back in its own time: where they went, how it goes, who stayed behind, and how it ended, if it did. You can still tip off the police. It may help them, and it brings the police to you
 - **Drop points**: a sale or a ransom sends you somewhere. Leave them there and walk 60 m away; the money comes a little later
 - **Hold someone up**: put the phone away and aim a gun at someone within 15 m. They put their hands up, and the rest goes by itself: they go down on their knees, your character walks up to them and kneels to tie their hands, and a bag goes over their head
 - **Tie up who's next to me** does the same without a gun: they stay on their knees after. **Force them into my car** makes them get in the car you're in, or were in last. They sit in the back, unless the car has no back seat. If they get out, they're put back
@@ -22,11 +23,11 @@ Everyone in it is an adult (21 and up) and made up, nothing in it is sexual, and
 
 > Seeing who you carry and where they are works on a console. The rest is only tested on a PC so far. Save by hand first.
 
-What it changes in the game: your waypoint, your wanted level after a trace, the hour and the weather, what people do that you hold up, tie up, pose or that come to fetch them, the bags and buckets it uses, and your wallet. For the wallet it reads all your money again after, and puts it back if anything isn't what it should be. What you're owed, and your hideout are in `/data/fruitbasket/apps/ransom/ransom.txt`, not in your save. Whoever is in your trunk, and any delivery, is forgotten when the game or the app restarts.
+What it changes in the game: your waypoint, your wanted level after a trace, the hour and the weather, what people do that you hold up, tie up, pose or that come to fetch them, the bags and buckets it uses, and your wallet. For the wallet it reads all your money again after, and puts it back if anything isn't what it should be. What you're owed, and your hideout are in `/data/fruitbasket/apps/ransom/ransom.txt`, who you sold in `sold.txt`, and the families in `families.txt`, not in your save: loading an older save doesn't undo any of it. Restart the app and you still have who you had. Restart the game and they got away, and their family remembers.
 
 ## Build
 
-`make test`, `make preview`, `make release` (`FB`: a FruitBasket checkout; `PS5_PAYLOAD_SDK` for the console). The game side is `watch.c` (who and where) and `money.c`; the families are `family.c`, the auctions `market.c`, the stories `aftermath.c`, the scene `scene.c`, the rest with people `force.c`, the list of people around `people.c`. `car/` is Mechanic's car code; `tests/car_fake.c` stands in for it.
+`make test`, `make preview`, `make release` (`FB`: a FruitBasket checkout; `PS5_PAYLOAD_SDK` for the console). The game side is `watch.c` (who and where) and `money.c`; the families are `family.c`, the auctions `market.c`, the stories `aftermath.c`, who the families are `household.c`, what they remember `memory.c`, the scene `scene.c`, the rest with people `force.c`, the list of people around `people.c`. `car/` is Mechanic's car code; `tests/car_fake.c` stands in for it.
 
 ## Credits
 
