@@ -44,7 +44,8 @@ static struct { int on, stars; struct place at; double until; } g_t;            
 static struct { int set; struct place at; } g_hide;
 static struct scene_job g_scene; static int g_scening, g_storm, g_next[4], g_nnext;             // what the scene still has to do
 static struct force_job g_force; static int g_forcing, g_bagging, g_scare, g_quiet, g_come, g_high, g_turn; static double g_scare_at, g_scare_end, g_hold; static struct who g_car;      // scare: waiting for a gun to be aimed. come: the buyer is due once the phone is out
-static struct { int on, sum, got, busy; double look; int64_t before; struct who who; struct courier_job job; } g_c;      // the courier: who you search for your money
+static struct { int on, looked, found, sum; struct place at; int spot; } g_c;      // your money, in a bag somewhere. found: a bag you can see
+static int g_carry; static double g_carry_end;
 static struct who g_foe; static int g_foe_ok, g_foe_male;       // the last person they hit
 static struct watch_job g_watch; static struct place_job g_me; static int g_watching, g_known; static double g_look;
 static struct way_job g_way; static struct stars_job g_stars; static int g_waying;
@@ -138,7 +139,7 @@ static void draw(void) {
         if (g_t.on) { float m = dist(&g_t.at); if (m < 0 || m >= TRACE_M) snprintf(a, sizeof a, "%d s, you're clear", left(g_t.until)); else snprintf(a, sizeof a, "%d s, get %.0f m further", left(g_t.until), TRACE_M - m); row(NOTHING, "Police trace", a); }
         if (g_d.kind && !g_v.at) row(NOTHING, g_d.name, g_d.money ? "Waiting for the money" : way(&g_d.at));
         if (g_waiting) {
-            row(COLLECT, g_c.on ? "Courier" : "Collect the money", !g_c.on ? cash(g_waiting) : g_c.got ? "Search them now" : "Knock anyone out");
+            row(COLLECT, g_c.on ? g_c.found ? "The bag with your money" : "Pick up your money" : "Collect the money", g_c.on ? way(&g_c.at) : cash(g_waiting));
             row(DIRECT, "Or straight to my wallet", cash(g_waiting));
         }
         row(HIDE, g_sure == HIDE ? "Press again to move it here" : "My hideout", g_hide.set ? way(&g_hide.at) : "Mark this place");
@@ -195,7 +196,7 @@ static void draw(void) {
         title("cat readme.txt", NULL);
         row(NOTHING, "1. Knock out, or hold up", "With a gun"); row(NOTHING, "2. Put them in a trunk", " "); row(NOTHING, "3. Call the family, or sell them", "On their page");
         row(NOTHING, "4. Leave them at the drop point", "Then walk away"); row(NOTHING, "Low rating?", "They may never pay"); row(NOTHING, "Family hangs up?", "Run: 60 s, 250 m");
-        row(NOTHING, "Better price?", "Set the scene, send a photo"); row(NOTHING, "Your money", "Search the courier");
+        row(NOTHING, "Better price?", "Set the scene, send a photo"); row(NOTHING, "Your money", "In a bag, on your map");
         break;
     case AT_CHECK: {
         static const char *const Q[NSAW] = {"Carrying something", "Hitting someone", "They're there", "Dead", "In or on a car", "Carried by you", "Knocked out"};
@@ -227,18 +228,24 @@ static void news(const char *s) { status(s); if (phone_shown() != 1) phone_toast
 // ---- the drop ----
 static void way_done(void *r, int st, void *a) { (void)r; (void)a; g_waying = 0; if (st == PHONE_JOB_DONE && g_way.code == G_OK && phone_shown() == 1) status("It's on your map"); }
 static void show_way(const struct place *p) { if (g_waying) return; g_way = (struct way_job){.to = *p, .code = G_CANCELLED}; g_waying = phone_job(way_run, &g_way, way_done) > 0; }
-static void drop_start(enum job kind, int sum, int scam, const char *to, const char *name) {
-    int near[NSPOTS], n = 0, best = 0; float bd = 1e9f; uint32_t h = (uint32_t)sum * 2654435761u + (uint32_t)g_seen * 97u + (uint32_t)g_paid * 7919u;
+static int pick_spot(uint32_t h) {                       // not too far, not next door
+    int near[NSPOTS], n = 0, best = 0; float bd = 1e9f;
     for (int i = 0; i < NSPOTS; i++) {
         struct place p = {SPOTS[i].x, SPOTS[i].y, SPOTS[i].z, 0}; float d = dist(&p), off = fabsf(d - 1200);
         if (d > 400 && d < 2500) near[n++] = i;
         if (off < bd) { bd = off; best = i; }
     }
-    memset(&g_d, 0, sizeof g_d); g_d.kind = kind; g_d.sum = sum; g_d.scam = scam; g_d.spot = n ? near[(h >> 8) % (uint32_t)n] : best;
+    return n ? near[(h >> 8) % (uint32_t)n] : best;
+}
+static void drop_start(enum job kind, int sum, int scam, const char *to, const char *name) {
+    int spot = pick_spot((uint32_t)sum * 2654435761u + (uint32_t)g_seen * 97u + (uint32_t)g_paid * 7919u);
+    memset(&g_d, 0, sizeof g_d); g_d.kind = kind; g_d.sum = sum; g_d.scam = scam; g_d.spot = spot;
     g_d.at = (struct place){SPOTS[g_d.spot].x, SPOTS[g_d.spot].y, SPOTS[g_d.spot].z, 0};
     snprintf(g_d.to, sizeof g_d.to, "%s", to); snprintf(g_d.name, sizeof g_d.name, "%s", name); show_way(&g_d.at);
 }
 static void force(enum force_op op);
+static void cash_start(void);
+static void pay(int sum);
 static void placed(void) { if (g_d.placed) return; g_d.placed = 1; g_come = 1; news("Drop point. Open this app, and they'll come"); }
 
 // ---- the police: only when a family won't pay. They trace the call, and look around where it was made ----
@@ -272,8 +279,8 @@ static void job_tick(double now) {                                   // where yo
         char b[96]; struct place p = g_d.at; enum job kind = g_d.kind; int scam = g_d.scam, sum = g_d.sum;
         if (kind == J_FAMILY && scam) snprintf(b, sizeof b, "The %s tricked you. No money is coming", g_d.to);
         else if (scam) snprintf(b, sizeof b, "%s is offline. You've been scammed", g_d.to);
-        else { g_waiting += sum; g_paid++; g_total += sum; snprintf(b, sizeof b, "%s paid %s", g_d.to, cash(sum)); }
-        memset(&g_d, 0, sizeof g_d); save(); news(b); if (kind == J_FAMILY && scam) trace(&p, 3);
+        else { g_waiting += sum; g_paid++; g_total += sum; snprintf(b, sizeof b, "%s paid %s. Pick up the bag", g_d.to, cash(sum)); }
+        memset(&g_d, 0, sizeof g_d); save(); news(b); if (!scam) cash_start(); if (kind == J_FAMILY && scam) trace(&p, 3);
         if (g_at == AT_HOME || g_at == AT_VICTIM) redraw();
         return;
     }
@@ -317,7 +324,7 @@ static void watched(void *r, int st, void *a) {
     }
 out:
     job_tick(now);
-    if (g_at == AT_CHECK || g_v.at != was || g_d.placed != put || (phone_shown() == 1 && !g_settle && ((g_at == AT_HOME && (g_t.on || g_d.kind)) || g_at == AT_VICTIM || g_at == AT_SCENE || (g_at == AT_AUCTION && g_a_on)))) redraw();
+    if (g_at == AT_CHECK || g_v.at != was || g_d.placed != put || (phone_shown() == 1 && !g_settle && ((g_at == AT_HOME && (g_t.on || g_d.kind || g_c.on)) || g_at == AT_VICTIM || g_at == AT_SCENE || (g_at == AT_AUCTION && g_a_on)))) redraw();
 }
 // ---- the scene: one thing after another ----
 static void scene_done(void *r, int st, void *a);
@@ -346,6 +353,9 @@ static void force_done(void *r, int st, void *a) {
         g_scare = 0; taken(w, f->male); g_v.at = LOOSE; g_v.scared = 1; snprintf(b, sizeof b, "%s gives up. Don't move...", g_v.name); news(b); force(F_TIE); if (g_at == AT_HOME) { g_row_at[AT_VICTIM] = 0; if (phone_shown() == 1) go(AT_VICTIM); else redraw(); } return;
     }
     if (f->op == F_HOLD) { g_quiet = 0; if (them && f->x != 0) { g_v.x = f->x; g_v.y = f->y; } return; }
+    if (f->op == F_FIND) { if (g_c.on) { g_c.found = f->ok; if (f->ok) { g_c.at.x = f->bx; g_c.at.y = f->by; show_way(&g_c.at); news("There's a bag here. That's yours"); } else news("Go to the exact spot"); redraw(); } return; }
+    if (f->op == F_GRAB) { if (!f->ok) { g_c.on = 1; news("Keep the phone out until it's done"); return; } g_carry = 1; g_carry_end = phone_now() + 12; pay(g_waiting > WALLET_MAX - 1 ? WALLET_MAX - 1 : g_waiting); return; }
+    if (f->op == F_DROP) return;
     if (f->op == F_SIT) { g_quiet = 0; if (them && !f->ok && g_v.inside && ++g_v.inside > 6) { g_v.inside = 0; g_v.at = LOOSE; snprintf(b, sizeof b, "%s won't stay in the car", g_v.name); news(b); redraw(); } else if (them && f->ok && g_v.inside) g_v.inside = 1; return; }
     if (f->op == F_PICKUP) {
         if (!g_d.kind || g_d.money) return;
@@ -370,7 +380,7 @@ static enum force_op g_later; static int g_queued;            // pressed while i
 static void force(enum force_op op) {
     if (g_forcing && g_quiet && op != F_HOLD && op != F_SIT && op != F_SCARE) { g_later = op; g_queued = 1; return; }
     if (g_forcing) { status("One moment, still busy..."); return; }
-    memset(&g_force, 0, sizeof g_force); g_force.op = op; g_force.who[0] = g_v.who.a; g_force.who[1] = g_v.who.b; g_force.tied = g_v.tied || g_v.scared; g_force.x = g_v.x; g_force.y = g_v.y; g_force.car[0] = g_car.a; g_force.car[1] = g_car.b; g_force.high = g_high; g_force.turn = g_turn; g_force.family = g_d.kind == J_FAMILY;
+    memset(&g_force, 0, sizeof g_force); g_force.op = op; g_force.who[0] = g_v.who.a; g_force.who[1] = g_v.who.b; g_force.tied = g_v.tied || g_v.scared; g_force.x = g_v.x; g_force.y = g_v.y; g_force.car[0] = g_car.a; g_force.car[1] = g_car.b; g_force.high = g_high; g_force.turn = g_turn; g_force.family = g_d.kind == J_FAMILY; g_force.bx = g_c.at.x; g_force.by = g_c.at.y;
     g_forcing = phone_job(force_run, &g_force, force_done) > 0;
 }
 static void force_tick(double now) {
@@ -382,27 +392,18 @@ static void force_tick(double now) {
     if (g_come && (!g_d.kind || !g_d.placed || g_d.money)) g_come = 0;
     if (g_come && (!g_forcing || g_quiet) && phone_shown() == 1) { g_come = 0; status("Here they come. Keep the phone out"); force(F_PICKUP); }
 }
-// ---- the courier: whoever you knock out has your money on them. You search them, and the game books it ----
-static void courier_done(void *r, int st, void *a) {
-    (void)r; (void)a; g_c.busy = 0; char b[96]; struct courier_job *j = &g_c.job;
-    if (st != PHONE_JOB_DONE || !g_c.on || j->code != G_OK) { if (st == PHONE_JOB_DONE && g_c.on && j->code == G_WRONG_GAME) { g_c.on = 0; explain(j->code); redraw(); } return; }
-    g_wallet = j->wallet;
-    if (g_c.before >= 0 && g_c.got && j->wallet >= g_c.before + g_c.sum) {      // it's in, and on the screen too
-        g_waiting -= g_c.sum; if (g_waiting < 0) g_waiting = 0;
-        save(); snprintf(b, sizeof b, "You took %s off the courier", cash(g_c.sum)); memset(&g_c, 0, sizeof g_c); news(b); redraw(); return;
-    }
-    g_c.before = j->wallet;
-    if (j->look) {
-        int room = (int)(WALLET_MAX - j->wallet); g_c.sum = g_waiting < room ? g_waiting : room;
-        if (g_c.sum <= 0) { memset(&g_c, 0, sizeof g_c); status("Your wallet is full: $20,000 at most"); redraw(); }
-    } else if (!g_c.got) { g_c.got = 1; snprintf(b, sizeof b, "They have %s on them. Search them", cash(g_c.sum)); news(b); redraw(); }
+// ---- your money: in a bag at a place on your map. You drive there and pick it up ----
+static void cash_start(void) {
+    if (g_waiting <= 0) return;
+    memset(&g_c, 0, sizeof g_c); g_c.on = 1; g_c.spot = pick_spot((uint32_t)g_waiting * 2654435761u + (uint32_t)g_paid * 7919u + 5);
+    g_c.at = (struct place){SPOTS[g_c.spot].x, SPOTS[g_c.spot].y, SPOTS[g_c.spot].z, 0}; show_way(&g_c.at);
 }
-static void courier_tick(double now) {
-    if (!g_c.on || g_c.busy || now < g_c.look) return;
-    struct who w = g_watch.foe; if (!w.a && !w.b) w = g_c.who;
-    if (g_v.at && w.a == g_v.who.a && w.b == g_v.who.b) w = (struct who){0, 0};         // (not the one you're selling)
-    g_c.look = now + 1; g_c.who = w; g_c.job = (struct courier_job){.a = w.a, .b = w.b, .sum = g_c.sum, .before = g_c.got ? g_c.before : -1, .look = !g_c.sum || (!w.a && !w.b), .code = G_CANCELLED};
-    g_c.busy = phone_job(courier_run, &g_c.job, courier_done) > 0;
+static void cash_tick(double now) {
+    if (g_carry && now >= g_carry_end && !g_forcing) { g_carry = 0; force(F_DROP); return; }
+    if (!g_c.on || g_forcing || g_busy || !g_known) return;
+    float d = dist(&g_c.at);
+    if (!g_c.looked && d < 70) { g_c.looked = 1; force(F_FIND); return; }
+    if (g_c.looked && d < (g_c.found ? 3.0f : 8.0f)) { g_c.on = 0; news("Got it. Don't move..."); force(F_GRAB); }
 }
 
 // ---- the family, and the bidders ----
@@ -431,7 +432,7 @@ static void auction_tick(double now) {
 }
 
 // ---- the money ----
-static void screened(void *r, int st, void *a) { (void)r; (void)st; (void)a; g_screen_id = 0; }
+static void screened(void *r, int st, void *a) { (void)r; (void)a; g_screen_id = 0; if (st == PHONE_JOB_DONE && !g_screen.found) { char b[96]; snprintf(b, sizeof b, "You have %s. It shows once you buy something", cash(g_screen.now)); news(b); } }
 static void pay(int sum);
 static void paid(void *r, int st, void *a) {
     (void)r; (void)a; g_busy = 0; char b[96];
@@ -439,7 +440,7 @@ static void paid(void *r, int st, void *a) {
     if (g_pay.code == G_OK || g_pay.code == G_FULL) g_wallet = g_pay.wallet;
     if (g_pay.code == G_FULL && g_paying && g_wallet < WALLET_MAX) { pay((int)(WALLET_MAX - g_wallet)); return; }      // what still fits
     if (explain(g_pay.code)) {
-        if (g_paying) { g_waiting -= g_paying; save(); snprintf(b, sizeof b, "%s added: %s now. Buy something to see it", cash(g_paying), cash(g_pay.wallet)); status(b);
+        if (g_paying) { g_waiting -= g_paying; save(); snprintf(b, sizeof b, "%s added. You have %s now", cash(g_paying), cash(g_pay.wallet)); news(b); if (!g_waiting) memset(&g_c, 0, sizeof g_c);
             if (!g_screen_id) { g_screen = (struct screen_job){.was = g_pay.was, .bank = g_pay.bank, .now = g_pay.wallet}; int id = phone_job(screen_run, &g_screen, screened); g_screen_id = id > 0 ? id : 0; }      // the amount the game shows
         } else status("Is that what the game says too?");
     }
@@ -459,8 +460,9 @@ static void press(int r) {
     case GO_HOW: enter(AT_HOW); return;
     case GO_CHECK: status("The last things tried are at the top"); enter(AT_CHECK); return;
     case COLLECT:
-        if (g_c.on) { status(g_c.got ? "Search the one you knocked out" : "Anyone will do. They'll have your money"); return; }
-        memset(&g_c, 0, sizeof g_c); g_c.on = 1; g_c.before = -1; status("Knock anyone out. They have your money"); redraw(); return;
+        if (g_c.on) { status("Setting your waypoint..."); show_way(&g_c.at); return; }
+        if (!g_known) { status("Load into story mode first"); return; }
+        cash_start(); status("It's in a bag. Drive there"); redraw(); return;
     case DIRECT: case WALLET: {
         if (g_busy) { status("One moment, still busy..."); return; }
         if (w == DIRECT) memset(&g_c, 0, sizeof g_c);
@@ -528,7 +530,7 @@ void app_tick(double now) {
         g_look = now + 2; g_watch.victim = g_v.at ? g_v.who : g_foe_ok ? g_foe : (struct who){0, 0}; g_watch.mine = g_v.at != NOBODY; g_watch.code = G_CANCELLED;
         g_watching = phone_job(look_run, NULL, watched) > 0;
     }
-    family_tick(now); auction_tick(now); police_tick(now); courier_tick(now); force_tick(now);
+    family_tick(now); auction_tick(now); police_tick(now); cash_tick(now); force_tick(now);
 }
 void app_event(int ev) {
     if (PHONE_EV_IS_ROW(ev)) press(PHONE_EV_ROW_OF(ev));

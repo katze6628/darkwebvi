@@ -22,6 +22,3 @@ struct way_job { enum game_code code; struct place to; };
 void *way_run(void *job);       // the waypoint on the map
 struct stars_job { enum game_code code; int stars; };
 void *stars_run(void *job);     // the police come, this many stars
-struct courier_job { enum game_code code; uint64_t a, b; int sum, look, has; int64_t before, wallet; };
-void *courier_run(void *job);   // someone (a, b) carries this much: the player takes it off them, and the game books it. look 1: only read
-                                // before: the wallet as it was, -1 unknown. out: the wallet now; has: what the game says they carry, -1 unknown

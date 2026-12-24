@@ -6,15 +6,13 @@
 #include "phone.h"
 #include "proto.h"
 #include "money.h"
+#include "steps.h"
 #include "cave/cave.h"
 
 // GTA VI 01.002.001. The money code has to be exactly this before we call it (addresses: GTA VI Web Menu).
 #define F_COMPONENT 0x1edff60ull
 #define F_AMOUNT    0x1eddb30ull
 #define N_WAYPOINT  0x71165a0ull     // (x, y, z, 0), each a slot of its own (VISE's notes)
-#define N_SET_MONEY 0x7036a10ull     // (ped, amount): what they have on them
-#define N_SET_LOOT  0x6fc9bc0ull     // (thing, amount): what searching it gives
-#define N_GET_MONEY 0x7035a50ull
 #define N_WANTED    0x6fb9f60ull     // (ped, stars)
 #define CASH        0x7c407083u
 static const uint8_t COMPONENT[24] = {0x89,0xf8,0x25,0,0,0x3e,0,0x3d,0,0,6,0,0x75,0x3a,0x81,0xe7,0xff,0xff,1,0,0x0f,0xaf,0x3d,0xd1};
@@ -115,27 +113,27 @@ static void find_wallets(uint64_t inventory, int64_t holds) {          // -> g_f
 static int show_wallet(int64_t was, int64_t bank, int64_t now) {
     static uint64_t field; static int pid; uint8_t code[0x200], c[0x1000]; uint64_t base = 0; int32_t old[2] = {(int32_t)was, (int32_t)bank}, have[2]; uint32_t kind; int fits = 0;
     if (pid != g_pid) { field = 0; pid = g_pid; }
-    if (field && (rd(field, have, 8) || memcmp(have, old, 8))) field = 0;
+    if (field && (rd(field, have, 8) || have[1] != old[1])) field = 0;
     if (!field) {
         if (rd(N_TAKES_POINTER, code, sizeof code)) return 0;
         for (int i = 0; i + 7 <= (int)sizeof code && !base; i++) if ((code[i] == 0x48 || code[i] == 0x4c) && code[i + 1] == 0x2b && (code[i + 2] & 0xc7) == 0x05) {
             int32_t off; memcpy(&off, code + i + 3, 4);
             if (rd(N_TAKES_POINTER + (uint64_t)i + 7 + (uint64_t)(int64_t)off, &base, 8) || !pointer(base)) base = 0;
         }
-        if (!base) { phone_log("the screen's amount: don't know where scripts keep things"); return 0; }
+        if (!base) { step("On screen", "don't know where that is"); return 0; }
         double end = phone_now() + 20;
         for (uint64_t at = base; at < base + 0x1000000 && phone_now() < end && !phone_job_cancelled(); at += sizeof c) {
             if (rd(at, c, sizeof c)) continue;
-            for (uint32_t k = 8; k + 8 <= sizeof c; k += 8) if (!memcmp(c + k, old, 8)) {
+            for (uint32_t k = 8; k + 8 <= sizeof c; k += 8) if (!memcmp(c + k + 4, old + 1, 4)) {        // (the bank is right; the wallet can be an old one, from an earlier time)
                 uint64_t klass = u64(c + k - 8);
                 if (klass >= 0x10000 && klass < 0x800000000000ull && !rd(klass + 0x18, &kind, 4) && kind == MONEY_CLASS) { field = at + k; fits++; }
             }
         }
-        phone_log("the screen's amount: %d found", fits);
+        if (fits != 1) step("On screen", "%d places fit", fits);
         if (fits != 1 || phone_job_cancelled()) { field = 0; return 0; }
     }
-    int32_t to = (int32_t)now;
-    return !rd(field, have, 8) && !memcmp(have, old, 8) && phone_game_write(field, &to, 4) == PHONE_GAME_OK;
+    int32_t to = (int32_t)now; step("On screen", "changing it");
+    return !rd(field, have, 8) && have[1] == old[1] && phone_game_write(field, &to, 4) == PHONE_GAME_OK;
 }
 void *screen_run(void *arg) { struct screen_job *j = arg; j->found = setup() == G_OK && show_wallet(j->was, j->bank, j->now); return NULL; }
 // Write it, and read all the money again. 1: it's the wallet, 0: it isn't (and is as it was), -1: it couldn't be checked
@@ -198,17 +196,5 @@ void *stars_run(void *arg) {
     if (!r[0] && !r[1]) { j->code = G_NOT_READY; return NULL; }
     a[0] = r[0]; a[1] = r[1]; a[2] = (uint64_t)j->stars;
     j->code = native_code(phone_native(N_WANTED, a, 3, r, PHONE_NATIVE_WAIT(5) | PHONE_NATIVE_ANY_TIME));
-    return NULL;
-}
-void *courier_run(void *arg) {
-    struct courier_job *j = arg; int64_t pot[NPOTS]; uint64_t inv, a[3] = {j->a, j->b, (uint64_t)j->sum}, r[3] = {0}; uint8_t b[4]; static const uint8_t start[4] = {0x55, 0x48, 0x89, 0xe5};
-    j->has = -1;
-    if ((j->code = setup()) != G_OK || (j->code = pots(pot, &inv)) != G_OK) return NULL;
-    j->wallet = pot[POT_WALLET];
-    if (j->look || (!j->a && !j->b) || (j->before >= 0 && j->wallet >= j->before + j->sum)) return NULL;      // (they paid: don't fill their pockets again)
-    if (rd(N_SET_MONEY, b, 4) || memcmp(b, start, 4)) { j->code = G_WRONG_GAME; return NULL; }
-    if ((j->code = native_code(phone_native(N_SET_MONEY, a, 3, r, PHONE_NATIVE_WAIT(5) | PHONE_NATIVE_ANY_TIME))) != G_OK) return NULL;
-    if (!rd(N_SET_LOOT, b, 4) && !memcmp(b, start, 4)) phone_native(N_SET_LOOT, a, 3, r, PHONE_NATIVE_WAIT(5) | PHONE_NATIVE_ANY_TIME);
-    if (!rd(N_GET_MONEY, b, 4) && !memcmp(b, start, 4) && !phone_native(N_GET_MONEY, a, 2, r, PHONE_NATIVE_WAIT(5) | PHONE_NATIVE_ANY_TIME)) j->has = (int)(uint32_t)r[0];
     return NULL;
 }
